@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from './lib/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './lib/libs/meshopt_decoder.module.js';
-import { PEOPLE, PERIOD, START, DOG, CAT, plan, at, ground } from './walks.js';
+import { PEOPLE, PERIOD, START, DOG, CAT, plan, at, ground, stepGround } from './walks.js';
 
 const $ = id => document.getElementById(id);
 const LIGHTS = ['sunrise', 'noon', 'sunset', 'night'];
@@ -144,7 +144,7 @@ async function actor(file, opt) {
     act.idle.setEffectiveWeight(1); mx.update(0); h.updateMatrixWorld(true);
     for (const f of A.feet) { f.foot.getWorldPosition(Vc); f.toe.getWorldPosition(Vb); Vt.subVectors(Vb, Vc).setY(0).normalize(); f.heel = f.foot.worldToLocal(new T.Vector3(Vc.x - Vt.x * 0.06, 0, Vc.z - Vt.z * 0.06)); f.tip = f.toe.worldToLocal(new T.Vector3(Vb.x + Vt.x * 0.06, 0, Vb.z + Vt.z * 0.06)); }
   } else if (opt.kind === 'dog') { act.idle.setEffectiveWeight(1); mx.update(0); h.updateMatrixWorld(true); for (const f of A.feet) { f.foot.getWorldPosition(Vc); f.rest = Vc.y; } }
-  A.tail = opt.kind === 'cat' ? bone('Tail1') : null; A.neck = bone('Bip01Neck'); A.head = bone('Bip01Head'); A.under = makeSpot(...(opt.kind === 'person' ? [0.85, 0.95] : opt.kind === 'dog' ? [0.5, 1.25] : [0.26, 0.5]));
+  A.tail = opt.kind === 'cat' ? bone('Tail1') : null; A.neck = bone('Bip01Neck'); A.head = bone('Bip01Head'); A.touch = [A.neck, A.head, A.tail, ...(opt.kind === 'person' ? A.feet.flatMap(f => [f.thigh, f.calf, f.foot]) : [])].filter(Boolean).map(b => ({ bone: b, clean: b.quaternion.clone() })); A.under = makeSpot(...(opt.kind === 'person' ? [0.85, 0.95] : opt.kind === 'dog' ? [0.5, 1.25] : [0.26, 0.5]));
   actors.push(A); return A;
 }
 const Q = new T.Quaternion(), QA = new T.Quaternion(), QB = new T.Quaternion(), Va = new T.Vector3(), Vb = new T.Vector3(), Vc = new T.Vector3(), Vt = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
@@ -157,46 +157,52 @@ function plantLeg(f, dy) {                                             // bends 
   f.foot.getWorldPosition(Vc); rotateWorld(f.thigh, new T.Quaternion().setFromUnitVectors(Vc.sub(Va).normalize(), Vt.sub(Va).normalize()));
   f.foot.parent.getWorldQuaternion(QA); f.foot.quaternion.copy(QA.invert().multiply(keep)); f.foot.updateWorldMatrix(false, true);
 }
-const turn = (a, b, k) => { let d = (b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI; return a + d * k; };
+const angleTo = (a, b) => { const d = (b - a) % (Math.PI * 2); return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d; };
+function glide(o, key, target, speed, dt, max = 1e9) {                  // moves a value to its target softly, without a sudden start or stop
+  if (o[key] == null) { o[key] = target; o[key + 'V'] = 0; return target; } if (!dt) return o[key]; o[key + 'V'] ??= 0;
+  const x = speed * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), lim = 2 * max / speed, d = Math.max(-lim, Math.min(lim, o[key] - target)), t = o[key] - d, q = (o[key + 'V'] + speed * d) * dt;
+  o[key + 'V'] = (o[key + 'V'] - speed * q) * e; return o[key] = t + (d + q) * e;
+}
 let clock = params.has('t') ? +params.get('t') : 8;
 function place(A) {
   if (A.kind === 'dog') {
     const m = A.master, q = at(m.plan, clock + m.start), q2 = at(m.plan, clock + m.start - 0.35); if (q.hidden) return q;
     const l = Math.hypot(...q.dir) || 1, d = [q.dir[0] / l, q.dir[1] / l], w = q.v > 0.02 || !A.side ? d : A.side; A.side = q.v > 0.02 ? d : A.side;
-    A.off = A.off || [...w]; const k = 1 - Math.exp(-A.dt * 5); A.off[0] += (w[0] - A.off[0]) * k; A.off[1] += (w[1] - A.off[1]) * k; const n = Math.hypot(...A.off) || 1, e = [A.off[0] / n, A.off[1] / n];
+    const wa = Math.atan2(w[1], w[0]); A.offA = A.offA == null ? null : A.offA; glide(A, 'offA', A.offA == null ? wa : A.offA + angleTo(A.offA, wa), 3.2, A.dt); const e = [Math.cos(A.offA), Math.sin(A.offA)];
     return { ...q, dir: q.v > 0.02 ? d : e, x: q.x - e[1] * DOG.side - e[0] * DOG.back, y: q.y + e[0] * DOG.side - e[1] * DOG.back, clip: q.v > 0.02 ? 'walk' : 'idle' };
   }
   return at(A.plan, clock + A.start);
 }
 function update(A, dt) {
   A.dt = dt; const p = place(A), show = !p.hidden && p.x < 41.5 && p.x > -4.4; A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
-  const target = Math.atan2(p.dir[0], -p.dir[1]); let turning = 0;
-  if (!A.shown) { A.ang = target; A.px = p.x; A.py = p.y; } else { const d = Math.abs((target - A.ang + Math.PI * 3) % (Math.PI * 2) - Math.PI); turning = p.v < 0.05 && d > 0.12 ? 1 : 0; A.ang = turning ? A.ang + Math.sign((target - A.ang + Math.PI * 3) % (Math.PI * 2) - Math.PI) * Math.min(d, 2.1 * dt) : turn(A.ang, target, 1 - Math.exp(-dt * 9)); }
-  const real = A.kind === 'dog' && A.shown && dt > 0 ? Math.min(2.4, Math.hypot(p.x - A.px, p.y - A.py) / dt) : p.v; A.v = A.v == null || !A.shown ? real : lerp(A.v, real, A.kind === 'dog' ? 1 - Math.exp(-dt * 10) : 1); A.px = p.x; A.py = p.y; A.shown = true;
+  const target = Math.atan2(p.dir[0], -p.dir[1]);
+  if (!A.shown) { A.ang = target; A.angV = 0; A.px = p.x; A.py = p.y; for (const k of ['w', 'feel', 'gap', 'goal']) A[k] = k === 'w' ? {} : null; }
+  A.goal = A.ang + angleTo(A.ang, target); glide(A, 'ang', A.goal, p.v > 0.05 ? 9 : 6.5, dt, 3.4); const turning = p.v < 0.05 ? Math.min(1, Math.abs(A.angV) / 1.2) : 0;
+  const real = A.kind === 'dog' && A.shown && dt > 0 ? Math.min(2.4, Math.hypot(p.x - A.px, p.y - A.py) / dt) : p.v; if (A.kind === 'dog') { if (!A.shown) A.v = null; glide(A, 'v', real, 14, dt); } else A.v = real; A.px = p.x; A.py = p.y; A.shown = true;
   // walking clip runs exactly as fast as the ground passes, so shoes do not slide
-  const walk = Math.max(Math.min(1, A.v / (A.speed * 0.45)), turning * 0.55), rest = p.clip === 'walk' ? 'idle' : p.clip;
-  for (const n in A.act) { const w = n === 'walk' ? walk : n === rest ? 1 - walk : 0; A.w[n] = A.w[n] == null ? w : lerp(A.w[n], w, 1 - Math.exp(-dt * (n === 'walk' ? 14 : 6))); }
-  let sum = 0; for (const n in A.w) sum += A.w[n]; for (const n in A.act) A.act[n].setEffectiveWeight(A.w[n] / (sum || 1));
-  if (A.act.walk) A.act.walk.setEffectiveTimeScale(Math.max(turning ? 0.8 : 0.35, A.v / A.speed)); A.mx.update(dt);
-  const gy = ground(p.x, p.y); v3(p.x, p.y, gy, A.h.position); A.h.rotation.y = A.ang;
+  const walk = Math.max(Math.min(1, Math.max(0, A.v) / (A.speed * 0.6)), turning * 0.6), rest = p.clip === 'walk' ? 'idle' : p.clip;
+  for (const n in A.act) { const w = n === 'walk' ? walk : n === rest ? 1 - walk : 0; glide(A.w, n, w, n === 'walk' ? 13 : 9, dt); }
+  let sum = 0; for (const n in A.act) sum += Math.max(0, A.w[n]); for (const n in A.act) A.act[n].setEffectiveWeight(Math.max(0, A.w[n]) / (sum || 1));
+  if (A.act.walk) A.act.walk.setEffectiveTimeScale(Math.max(0.35 + 0.5 * turning, A.v / A.speed)); for (const b of A.touch) b.bone.quaternion.copy(b.clean); A.mx.update(dt); for (const b of A.touch) b.clean.copy(b.bone.quaternion);
+  const gy = stepGround(p.x, p.y); v3(p.x, p.y, gy, A.h.position); A.h.rotation.y = A.ang;
   if (A.tail && A.w.sit > 0.01) { A.o.updateWorldMatrix(true, true); rotateWorld(A.tail, Q.setFromAxisAngle(Va.set(Math.cos(A.ang), 0, -Math.sin(A.ang)), 0.66 * A.w.sit)); }
   // head turns, blinking, a small smile
   if (A.neck && walk < 2) {
     A.lookT = (A.lookT ?? 1) - dt; if (A.lookT < 0) { A.lookT = 1.6 + Math.random() * 3.5; A.lookTo = Math.random() < 0.4 ? 0 : (Math.random() - 0.5) * 0.9; }
-    A.look = lerp(A.look, A.lookTo, 1 - Math.exp(-dt * 3)); A.o.updateWorldMatrix(true, true);
+    glide(A, 'look', A.lookTo, 4, dt); A.o.updateWorldMatrix(true, true);
     rotateWorld(A.neck, Q.setFromAxisAngle(UP, A.look * 0.4)); rotateWorld(A.head, Q.setFromAxisAngle(UP, A.look * 0.6));
     A.blink -= dt; if (A.blink < -0.16) A.blink = 1.8 + Math.random() * 3.6; const e = A.blink < 0 ? Math.sin(Math.min(1, -A.blink / 0.16) * Math.PI) : 0;
     for (const m of A.faces) { const D = m.morphTargetDictionary, I = m.morphTargetInfluences; I[D.blinkL] = I[D.blinkR] = e; I[D.smileL] = I[D.smileR] = A.smile || 0.12; }
   }
   // shoes on the real ground
   A.h.updateMatrixWorld(true); let low = 0; const G = [];
-  for (const f of A.feet) { f.foot.getWorldPosition(Vc); const g = ground(Vc.x, -Vc.z); G.push(g); low = Math.min(low, g - gy); }
+  for (const f of A.feet) { f.foot.getWorldPosition(Vc); const g = stepGround(Vc.x, -Vc.z); G.push(g); low = Math.min(low, g - gy); }
   if (A.kind === 'person') {
-    if (G.some(g => Math.abs(g - gy) > 0.002)) { A.h.position.y += low; A.h.updateMatrixWorld(true); A.feet.forEach((f, i) => { const dy = G[i] - gy - low; if (Math.abs(dy) > 0.002) plantLeg(f, dy); }); }
+    A.h.position.y += low; A.h.updateMatrixWorld(true); A.feet.forEach((f, i) => { const dy = G[i] - gy - low; if (Math.abs(dy) > 0.0004) plantLeg(f, dy); });
     // heel and toe tip of the lower shoe always touch the ground: no sinking, no floating
-    let gap = 9; for (const f of A.feet) for (const [b, q] of [[f.foot, f.heel], [f.toe, f.tip]]) { Vc.copy(q); b.localToWorld(Vc); gap = Math.min(gap, Vc.y - ground(Vc.x, -Vc.z)); }
-    A.h.position.y -= gap; A.h.updateMatrixWorld(true);
-  } else if (A.kind === 'dog') { let gap = 9; for (const f of A.feet) { f.foot.getWorldPosition(Vc); gap = Math.min(gap, Vc.y - ground(Vc.x, -Vc.z) - f.rest); } A.h.position.y -= gap; A.h.updateMatrixWorld(true); }
+    let gap = 9; for (const f of A.feet) for (const [b, q] of [[f.foot, f.heel], [f.toe, f.tip]]) { Vc.copy(q); b.localToWorld(Vc); gap = Math.min(gap, Vc.y - stepGround(Vc.x, -Vc.z)); }
+    A.h.position.y -= glide(A, 'gap', gap, 32, dt); A.h.updateMatrixWorld(true);
+  } else if (A.kind === 'dog') { let gap = 9; for (const f of A.feet) { f.foot.getWorldPosition(Vc); gap = Math.min(gap, Vc.y - stepGround(Vc.x, -Vc.z) - f.rest); } A.h.position.y -= glide(A, 'gap', gap, 32, dt); A.h.updateMatrixWorld(true); }
   A.feet.forEach((f, i) => { f.foot.getWorldPosition(Vc); const up = Vc.y - G[i] - f.rest, s = Math.max(0, 1 - up / 0.13); f.spot.position.set(Vc.x + Math.sin(A.ang) * (A.kind === 'person' ? 0.07 : 0), G[i] + 0.004, Vc.z + Math.cos(A.ang) * (A.kind === 'person' ? 0.07 : 0)); f.spot.rotation.y = A.ang; f.spot.material.opacity = s * blobK; });
   A.under.position.set(A.h.position.x, gy + 0.003, A.h.position.z); A.under.rotation.y = A.ang; A.under.material.opacity = blobK * 0.5;
   A.u.value = lerp(sunAt(from, p.x, p.y, 1), sunAt(now, p.x, p.y, 1), mixT) * 0.35 * (1 - Math.exp(-dt * 8)) / 0.35 + A.u.value * Math.exp(-dt * 8); if (dt === 0) A.u.value = sunAt(now, p.x, p.y, 1);
@@ -263,7 +269,7 @@ async function start() {
   const o = L.vis, g = new Uint8Array(o.w * o.h * 4); for (let i = 0; i < o.w * o.h; i++) { for (let c = 0; c < 3; c++) g[i * 4 + c] = vis[i * 8 + c * 2]; g[i * 4 + 3] = 255; }
   const vt = new T.DataTexture(g, o.w, o.h); vt.minFilter = vt.magFilter = T.LinearFilter; vt.needsUpdate = true; shadowMat.uniforms.va.value = vt; makeGround();
   const jobs = Object.entries(PEOPLE).map(([k, a]) => actor(k, { kind: 'person', speed: a.speed, plan: plan(a), start: START[k] || 0, smile: k === 'Chef_Female_01' ? 0.55 : 0.12 }));
-  const people = await Promise.all(jobs); const dog = await actor('Shield', { kind: 'dog', speed: 0.725 }); dog.master = people.find(p => p.file === DOG.of); await actor('Cat', { kind: 'cat', speed: 0.17, plan: plan(CAT), start: 3 });
+  const people = await Promise.all(jobs); const dog = await actor('Shield', { kind: 'dog', speed: 0.625 }); dog.master = people.find(p => p.file === DOG.of); await actor('Cat', { kind: 'cat', speed: 0.17, plan: plan(CAT), start: 3 });
   sun.shadow.mapSize.setScalar(2048); await Promise.all(['sunrise', 'sunset', 'night'].map(async k => pics[k] = await picture(`street/${k}.webp`)));
   size(); setLight(LIGHTS.includes(params.get('light')) ? params.get('light') : 'noon', true); step(0); draw(); $('load').classList.add('gone'); setTimeout(() => $('load').remove(), 900);
   window.game = { step, draw, actors, view, setLight, setFollow, set clock(v) { clock = v; }, get clock() { return clock; }, R, T }; if (!params.has('still')) requestAnimationFrame(loop);
@@ -271,4 +277,7 @@ async function start() {
 start().catch(e => { console.error(e); $('msg').textContent = 'The street could not load. Check the internet connection and open the app again.'; });
 
 $('info').onclick = () => $('about').showModal(); $('close').onclick = () => $('about').close();
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !/claude/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !/claude/.test(location.hostname)) {
+  const had = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && time < 20) location.reload(); });   // a new version opens by itself
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+}

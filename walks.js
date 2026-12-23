@@ -11,6 +11,9 @@ export function ground(x, y) {                       // height of the pavement, 
   if (y <= -3.3 && low < 1) return 0.034 + (Z - 0.034) * Math.max(low, (y + 4.02) / 0.72);
   return Z;
 }
+export function stepGround(x, y) {                   // the same ground, softened over 20 cm, so a step is walked smoothly
+  let s = 0; for (let i = -4; i <= 4; i++) s += ground(x, y + i * 0.028) * (5 - Math.abs(i)); return s / 25;
+}
 // go: points to walk through. stop: seconds, face: turn to this direction [x,y], clip: what to do
 export const PEOPLE = {
   Male_Adult_03: { speed: 0.821, legs: [
@@ -31,7 +34,7 @@ export const PEOPLE = {
     { go: [[8.55, -1.35], [8.4, -2.0], [7.4, -2.25], [6.5, -2.0], [6.05, -1.25]], stop: 10, face: [-0.35, 1], clip: 'idle' },
     { go: [[6.05, -1.25], [6.5, -2.0], [7.4, -2.25], [8.4, -2.0], [8.55, -1.35]], stop: 6, face: [-0.8, -0.6], clip: 'wave' }] },
 };
-export const START = {"Male_Adult_03":18.4,"Business_Female_02":43.8,"Female_Adult_08":9.4,"Delivery_Male_01":16.4,"Male_Adult_12":35.2,"Chef_Female_01":43.6};                               // filled by the timetable test
+export const START = {"Male_Adult_03":20.2,"Business_Female_02":30.6,"Female_Adult_08":7.8,"Delivery_Male_01":3.4,"Male_Adult_12":41.8,"Chef_Female_01":45};                               // filled by the timetable test
 export const DOG = { of: 'Male_Adult_12', side: -0.68, back: 0.05 };
 export const CAT = { speed: 0.32, every: 56, legs: [
   { go: [[3.15, -0.62], [3.15, -0.63]], stop: 16, face: [-0.6, -0.8], clip: 'sit' },
@@ -74,6 +77,10 @@ export function at(p, t) {                             // place, speed and direc
   const u = t - l.t0, moving = u < l.dur, [s, v] = moving ? dist(l, u) : [l.len, 0], L = l.line;
   let i = 1; while (i < L.length - 1 && L[i][2] < s) i++;
   const a = L[i - 1], b = L[i], f = b[2] > a[2] ? Math.min(1, Math.max(0, (s - a[2]) / (b[2] - a[2]))) : 0;
-  const dir = !moving && l.face ? l.face : [b[0] - a[0], b[1] - a[1]];
-  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, v, dir, clip: moving ? 'walk' : l.clip || 'idle' };
+  let dir = !moving && l.face ? l.face : [b[0] - a[0], b[1] - a[1]];
+  if (!moving) {                                       // look where to go before leaving, so nobody walks sideways
+    const k = p.legs.indexOf(l), n = p.legs[k + 1] || (p.total >= p.every - 0.01 ? p.legs[0] : null);
+    if (n && n.len > 0.1 && l.stop > 2.4 && u > l.dur + l.stop - 1.5) { const q = n.line[Math.min(3, n.line.length - 1)]; dir = [q[0] - n.line[0][0], q[1] - n.line[0][1]]; }
+  }
+  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, v, dir, clip: moving ? 'walk' : (l.clip === 'wave' && u > l.dur + l.stop - 1.8) ? 'idle' : l.clip || 'idle' };
 }

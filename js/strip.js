@@ -1,0 +1,8 @@
+// HiProgress product strip: random products, new ones on every screen and every 10 seconds.
+import { PRODUCTS, linkOf, nameOf, pictureOf, SAVED, HOME } from './products.js';
+let box, bag = [], timer, touched = 0;
+const next = () => { if (!bag.length) bag = PRODUCTS.map((_, i) => i).sort(() => Math.random() - 0.5); return PRODUCTS[bag.pop()]; };
+function card(p) { const a = document.createElement('a'); a.href = linkOf(p); a.target = '_blank'; a.rel = 'noopener'; a.className = 'prod'; const k = SAVED.indexOf(p[1]), s = document.createElement('span'); s.textContent = nameOf(p); if (k >= 0) { const b = document.createElement('i'); b.className = 'pic'; b.style.backgroundPosition = `${(k % 10) / 9 * 100}% ${Math.floor(k / 10) / (Math.ceil(SAVED.length / 10) - 1) * 100}%`; a.append(b, s); return a; } const i = new Image(); i.alt = ''; i.referrerPolicy = 'no-referrer'; i.onerror = () => { i.onerror = null; i.src = 'icons3d/hiprogress.webp'; }; i.src = pictureOf(p); a.append(i, s); return a; }
+export function change() { if (!box || document.hidden) return; const n = box.clientWidth > 520 ? 3 : 2, row = document.createElement('div'); row.className = 'prods in'; for (let i = 0; i < n; i++) row.append(card(next())); for (const old of box.querySelectorAll('.prods')) { old.className = 'prods out'; setTimeout(() => old.remove(), 600); } box.append(row); clearInterval(timer); timer = setInterval(change, 10000); }
+export const touch = () => { touched = Date.now(); };
+export function start(el) { box = el; el.innerHTML = `<a class="ad" href="${HOME}" target="_blank" rel="noopener">Ad</a>`; el.addEventListener('click', e => { if (Date.now() - touched < 500) { e.preventDefault(); e.stopPropagation(); } }, true); change(); }

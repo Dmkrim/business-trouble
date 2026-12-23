@@ -2,64 +2,28 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Business Trouble: Defense Game</title>
-<meta name="claude:search" content="The look test (V00) of the game Business Trouble: Defense Game. A realistic bakery street with six walking people, a German Shepherd and a cat. Buttons change sunrise, noon, sunset and night, and follow a person, the dog or the cat.">
+<title>Business Trouble Defense Game</title>
+<meta name="claude:search" content="Business Trouble Defense Game, version V01.1. A tower defense game about business risk on a realistic street. Players place defenses for a bakery and a flower shop, look into 100 futures and learn which risks to prevent, insure or accept.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1a30">
-<meta name="description" content="Business Trouble: Defense Game by HiProgress. Look test V00.">
+<meta name="description" content="Protect small businesses on a realistic street. Prevent, insure or accept? A free game by HiProgress.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<style>
-:root{--gold:#f4c65a;--deep:#0b1a30;--ink:#fdf8ea}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:#07101f;color:var(--ink);font:600 15px/1.35 "Trebuchet MS","Segoe UI",Roboto,sans-serif}
-#stage{position:fixed;inset:0;margin:auto;max-width:82vh}
-#view{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
-header{position:absolute;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 14px 26px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(#071224c9,#07122400);pointer-events:none}
-header a{pointer-events:auto;color:var(--gold);font-size:18px;text-decoration:none;padding:10px 4px;text-shadow:0 1px 3px #000}
-button{font:inherit;color:var(--ink);min-height:46px;border:0;border-radius:13px;padding:6px 8px 9px;cursor:pointer;
- background:linear-gradient(#3d6192,#1b365e 48%,#12284a 52%,#1f3f6d);box-shadow:inset 0 1px 0 #a9cdf5a6,inset 0 -4px 0 #0a1830,0 3px 7px #000a;text-shadow:0 1px 2px #000a}
-button:active{transform:translateY(3px);box-shadow:inset 0 1px 0 #a9cdf566,inset 0 -1px 0 #0a1830,0 1px 2px #000a}
-button[aria-pressed=true]{color:#2a1a02;text-shadow:0 1px 0 #fff6;background:linear-gradient(#ffe9a6,#f4c65a 48%,#dda535 52%,#f1c25b);box-shadow:inset 0 1px 0 #fff,inset 0 -4px 0 #a06f14,0 0 14px #f4c65a66}
-button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
-footer{position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));padding:10px;border-radius:20px;background:linear-gradient(#1a3357cc,#0a1930e6);box-shadow:inset 0 1px 0 #9cc4f266,0 6px 24px #0009;display:grid;gap:8px}
-.row{display:grid;gap:7px}#light{grid-template-columns:repeat(5,minmax(0,1fr));font-size:14px}#who{grid-template-columns:repeat(4,minmax(0,1fr));font-size:14px}
-#light button{padding-inline:1px}@media(max-width:380px){#light{font-size:13px;gap:5px}}
-#say{position:absolute;left:50%;top:22%;transform:translateX(-50%);width:max-content;max-width:86%;padding:10px 16px;border-radius:14px;background:#0a1930e6;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center}#say.on{opacity:1}
-#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:radial-gradient(circle at 50% 38%,#24508a,#0b1a30 62%);transition:opacity .8s;text-align:center;padding:20px}
-#load.gone{opacity:0;pointer-events:none}#load h1{margin:0;font-size:29px;line-height:1.1;color:var(--gold);text-shadow:0 2px 0 #6d4a0b,0 6px 18px #000a}
-.coin{width:min(46vw,210px);perspective:700px}.coin img{width:100%;display:block;animation:coin 5s ease-in-out infinite;filter:drop-shadow(0 16px 18px #0009)}
-@keyframes coin{0%,100%{transform:rotateY(-28deg) rotateX(5deg)}50%{transform:rotateY(28deg) rotateX(-4deg)}}
-.track{width:min(74vw,330px);height:18px;border-radius:9px;background:#061124;box-shadow:inset 0 2px 5px #000,0 1px 0 #ffffff33;overflow:hidden}#bar{height:100%;width:0;border-radius:9px;background:linear-gradient(#ffe9a6,#f4c65a 45%,#c98f26)}
-dialog{max-width:min(92vw,460px);max-height:82vh;overflow:auto;border:0;border-radius:20px;padding:20px;color:var(--ink);background:linear-gradient(#1d3a63,#0b1a30);box-shadow:inset 0 1px 0 #9cc4f288,0 20px 60px #000;font-weight:400}dialog::backdrop{background:#0009}
-dialog h2{margin:16px 0 4px;font-size:18px;color:var(--gold)}dialog h2:first-child{margin-top:0}dialog p{margin:4px 0}dialog a{color:#a9d2ff}#close{width:100%;margin-top:16px;font-weight:600}
-@media (prefers-reduced-motion:reduce){.coin img{animation:none}}
-</style>
+<link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
 </head>
 <body>
-<main id="stage">
-  <canvas id="view" aria-label="Bakery street with people walking"></canvas>
-  <header><a href="https://products.hiprogress.com" target="_blank" rel="noopener">HiProgress</a><button id="info" style="pointer-events:auto;min-width:74px">About</button></header>
-  <div id="say" role="status"></div>
-  <footer>
-    <div class="row" id="light"><button data-k="sunrise">Sunrise</button><button data-k="noon">Noon</button><button data-k="sunset">Sunset</button><button data-k="night">Night</button><button data-k="auto" id="auto" aria-pressed="false">Tour</button></div>
-    <div class="row" id="who"><button data-k="street" aria-pressed="true">Street</button><button data-k="person">Person</button><button data-k="dog">Shield</button><button data-k="cat">Cat</button></div>
-  </footer>
-</main>
-<div id="load"><div class="coin"><img src="icons/coin.webp" alt=""></div><h1>Business Trouble<br>Defense Game</h1><div class="track"><div id="bar"></div></div><div id="msg">Loading the bakery street: <span id="pct">0%</span></div></div>
-<dialog id="about">
-  <h2>Look test, version V00.1</h2><p>This is not the game yet. Look at the street, the people, Shield and the cat, and decide if they are realistic enough.</p>
-  <p>Drag to look around. Use two fingers to come closer. Tap a person to follow them.</p>
-  <h2>Speed on this phone</h2><p id="fps">Measuring</p>
-  <h2>Credits</h2>
-  <p>People and Shield: Microsoft Rocketbox Avatar Library, MIT License, Copyright (c) 2020 Microsoft. Shield's movements were made for this game.</p>
-  <p>Cat: <a href="https://vinish.dev/free-3d-models/cats" target="_blank" rel="noopener">3D models by vinish.dev</a>, CC BY 4.0. Changed: fewer polygons, darker eyes and fur, no whiskers.</p>
-  <p>Buildings, trees, street objects, surfaces and sky: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>, CC0.</p>
-  <p>Shop front built for this game in Blender. 3D display: three.js, MIT License. <a href="licenses.txt" target="_blank">Full license texts</a></p>
-  <button id="close">Close</button>
-</dialog>
-<script type="module" src="main.js"></script>
+<div id="app">
+  <header id="top"><a id="brand" href="https://products.hiprogress.com" target="_blank" rel="noopener">HiProgress</a><div id="hud"></div></header>
+  <main id="stage"><canvas id="view" aria-label="The street"></canvas><div id="marks"></div><div id="words"></div><div id="cover"></div></main>
+  <section id="panel"></section>
+  <section id="screen"></section>
+  <nav id="nav"></nav>
+  <aside id="strip" aria-label="HiProgress products"></aside>
+</div>
+<div id="load"><div class="coin"><img src="icons/coin.webp" alt=""></div><h1>Business Trouble<br>Defense Game</h1><div class="track"><div id="bar"></div></div><div id="msg">Loading the street: <span id="pct">0%</span></div></div>
+<div id="pop"></div>
+<script type="module" src="js/game.js"></script>
 </body>
 </html>

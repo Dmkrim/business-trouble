@@ -1,0 +1,326 @@
+// The living street: the rendered picture, people, animals, vans, weather and defenses.
+import * as T from 'three';
+import { GLTFLoader } from '../lib/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '../lib/libs/meshopt_decoder.module.js';
+import { PEOPLE, PERIOD, START, CAT, plan, at, ground, stepGround } from './walks.js';
+
+const LIGHTS = ['sunrise', 'noon', 'sunset', 'night'];
+export let R; const S = new T.Scene(), cam = new T.PerspectiveCamera(48, 0.75, 3, 200), base = new T.PerspectiveCamera(48, 0.75, 3, 200);
+export const scene = S, camera3 = cam, THREE = T;
+const v3 = (x, y, z, o = new T.Vector3()) => o.set(x, z, -y);          // street metres -> screen world
+
+// loading, with the number of bytes for the progress picture
+let onBytes = () => {};
+async function get(url, kind) {
+  const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
+  const rd = r.body.getReader(), parts = [];
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); onBytes(value.length); }
+  const b = new Blob(parts); return kind === 'json' ? JSON.parse(await b.text()) : kind === 'buf' ? b.arrayBuffer() : b;
+}
+async function picture(url, filter = T.LinearFilter) {
+  const bmp = await createImageBitmap(await get(url), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' });
+  const t = new T.Texture(bmp); t.flipY = false; t.colorSpace = T.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = filter; t.needsUpdate = true; R.initTexture(t); bmp.close?.(); return t;
+}
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// ---------------------------------------------------------------- film look: the same curve as in the rendered pictures
+T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace(/vec3 CustomToneMapping\( vec3 color \) \{ return color; \}/, `
+vec3 CustomToneMapping( vec3 color ) {
+  const mat3 inM = mat3( vec3( 0.856627153315983, 0.137318972929847, 0.11189821299995 ), vec3( 0.0951212405381588, 0.761241990602591, 0.0767994186031903 ), vec3( 0.0482516061458583, 0.101439036467562, 0.811302368396859 ) );
+  const mat3 outM = mat3( vec3( 1.1271005818144368, -0.1413297634984383, -0.14132976349843826 ), vec3( -0.11060664309660323, 1.157823702216272, -0.11060664309660294 ), vec3( -0.016493938717834573, -0.016493938717834257, 1.2519364065950405 ) );
+  color = inM * ( LINEAR_SRGB_TO_LINEAR_REC2020 * ( color * toneMappingExposure ) );
+  color = clamp( ( log2( max( color, 1e-10 ) ) + 12.47393 ) / 16.499999, 0.0, 1.0 );
+  vec3 x2 = color * color, x4 = x2 * x2;
+  color = 15.5 * x4 * x2 - 40.14 * x4 * color + 31.96 * x4 - 6.868 * x2 * color + 0.4298 * x2 + 0.1191 * color - 0.00232;
+  color = pow( max( color, vec3( 0.0 ) ), vec3( 1.22 ) );
+  float l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ); color = l + 1.18 * ( color - l );
+  color = pow( max( outM * color, vec3( 0.0 ) ), vec3( 2.2 ) );
+  return clamp( LINEAR_REC2020_TO_LINEAR_SRGB * color, 0.0, 1.0 );
+}`);
+
+
+// ---------------------------------------------------------------- the street picture, with depth so people can walk behind things
+const bgU = { a: { value: null }, b: { value: null }, k: { value: 0 }, depth: { value: null }, mask: { value: null }, rect: { value: new T.Vector4(0, 0, 1, 1) }, time: { value: 0 }, wind: { value: 1 }, gloom: { value: 0 } };
+const bg = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
+  uniforms: bgU, toneMapped: false, depthFunc: T.AlwaysDepth,
+  vertexShader: 'varying vec2 p; uniform vec4 rect; void main(){ p = rect.xy + uv * rect.zw; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+  fragmentShader: `varying vec2 p; uniform sampler2D a, b, depth, mask; uniform float k, time, wind, gloom;
+  void main(){
+    float m = texture2D( mask, p ).r; vec2 q = p;
+    if ( m > 0.01 ) {                                                  // leaves move in the wind, trunks and houses do not
+      float gust = 0.6 + 0.4 * sin( time * 0.45 + p.x * 9.0 );
+      q += m * wind * gust * vec2( sin( time * 1.7 + p.y * 42.0 + p.x * 17.0 ) + 0.5 * sin( time * 3.1 + p.x * 90.0 ), 0.55 * sin( time * 2.2 + p.x * 60.0 + p.y * 25.0 ) ) * vec2( 0.0016, 0.0011 );
+    }
+    vec3 c = mix( texture2D( a, q ).rgb, texture2D( b, q ).rgb, k ); float gr = dot( c, vec3( 0.3, 0.6, 0.1 ) ); vec4 d = texture2D( depth, q ); vec3 g = mix( vec3( gr ), c, 0.45 ) * vec3( 0.50, 0.56, 0.66 ); g = mix( g, vec3( 0.20, 0.23, 0.27 ) * ( 0.35 + 0.9 * gr ) + 0.03 * sin( p.x * 9.0 + p.y * 14.0 + time * 0.25 ) * gr, smoothstep( 0.97, 0.995, d.r ) ); gl_FragColor = vec4( mix( c, g, gloom ), 1.0 );
+    gl_FragDepth = min( 1.0, ( d.r * 255.0 * 256.0 + d.g * 255.0 ) / 65535.0 + 0.00035 );
+  }`
+}));
+bg.frustumCulled = false; bg.renderOrder = -10; S.add(bg);
+
+// ---------------------------------------------------------------- light
+const sun = new T.DirectionalLight(0xffffff, 1); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 90 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 2.5;
+const probe = new T.LightProbe(); S.add(sun, sun.target, probe);
+const lampSpots = [[10.9, -3.62, 3.8, 30], [-5.5, -3.62, 3.8, 30], [6, -11.6, 3.8, 30], [20, -3.62, 3.8, 30], [7.5, -0.35, 1.9, 13]];
+const lamps = lampSpots.map(([x, y, z]) => { const l = new T.PointLight(0xffb062, 0, 0, 2); v3(x, y, z, l.position); S.add(l); return l; });
+v3(6.5, -4.5, 0, sun.target.position); sun.target.updateMatrixWorld();
+let gloom = 0, windNow = 1; let L, now = 'noon', from = 'noon', mixT = 1, vis;
+const st = { dir: new T.Vector3(), col: new T.Color(), sh: Array.from({ length: 9 }, () => new T.Vector3()) };
+function applyLight(k) {
+  const A = L.lights[from], B = L.lights[now];
+  v3(...A.dir, st.dir).lerp(v3(...B.dir, new T.Vector3()), k).normalize(); sun.position.copy(st.dir).multiplyScalar(42).add(sun.target.position);
+  sun.color.setRGB(...A.sun.map((v, i) => lerp(v, B.sun[i], k))); sun.intensity = 1 - 0.85 * gloom;
+  for (let i = 0; i < 9; i++) probe.sh.coefficients[i].set(...A.sh[i].map((v, c) => lerp(v, B.sh[i][c], k)));
+  lamps.forEach((l, i) => l.intensity = lampSpots[i][3] * Math.max(lerp(A.lamps, B.lamps, k), gloom * 0.4) * (l.on ?? 1) + (l.extra || 0));
+  R.toneMappingExposure = ( 1 - 0.62 * gloom ) * 2 ** lerp(A.exp, B.exp, k); shadowMat.uniforms.power.value = lerp(A.shadow, B.shadow, k); blobK = lerp(A.blob, B.blob, k);
+}
+function sunAt(name, x, y, layer) {                                    // how much direct sun reaches this place (0..1)
+  const o = L.vis, X = Math.min(o.w - 1, Math.max(0, Math.round((x - o.x) / o.s))), Y = Math.min(o.h - 1, Math.max(0, Math.round((y - o.y) / o.s)));
+  const i = LIGHTS.indexOf(name); return i > 2 ? 1 : vis[(Y * o.w + X) * 4 * 2 + i * 2 + layer] / 255;
+}
+
+// ---------------------------------------------------------------- ground that only receives shadows
+let blobK = 0.5; const shadowMat = new T.ShaderMaterial({
+  lights: true, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -12,
+  uniforms: T.UniformsUtils.merge([T.UniformsLib.lights, { power: { value: 0.5 }, va: { value: null }, k: { value: 1 }, wa: { value: new T.Vector3() }, wb: { value: new T.Vector3() } }]),
+  vertexShader: `#include <common>
+  #include <shadowmap_pars_vertex>
+  varying vec2 vu; void main(){ vu = uv; vec3 objectNormal = vec3( 0.0, 1.0, 0.0 ); vec3 transformedNormal = normalMatrix * objectNormal; vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
+  #include <shadowmap_vertex>
+  gl_Position = projectionMatrix * viewMatrix * worldPosition; }`,
+  fragmentShader: `#include <common>
+  #include <packing>
+  #include <lights_pars_begin>
+  #include <shadowmap_pars_fragment>
+  #include <shadowmask_pars_fragment>
+  varying vec2 vu; uniform sampler2D va; uniform float power, k; uniform vec3 wa, wb;
+  void main(){ vec3 v = texture2D( va, vu ).rgb; float lit = mix( dot( v, wa ), dot( v, wb ), k ); gl_FragColor = vec4( 0.015, 0.018, 0.03, power * lit * ( 1.0 - getShadowMask() ) ); }`
+});
+let grounded = false;
+function makeGround() {
+  if (grounded) return; grounded = true;
+  const xs = [], ys = [], P = [], U = [], I = [], o = L.vis;
+  for (let x = -8; x <= 40; x += 0.4) xs.push(+x.toFixed(2)); xs.push(-3, -2, 2.4, 3.4); xs.sort((a, b) => a - b);
+  for (const [a, b, s] of [[0, -3.2, 0.4], [-3.3, -3.99, 0.115], [-4.0, -4.14, 0.14], [-4.152, -4.3, 0.074], [-4.4, -11, 0.4], [-11.16, -14.5, 0.8]]) for (let y = a; y >= b - 1e-6; y -= s) ys.push(+y.toFixed(3));
+  for (const y of ys) for (const x of xs) { P.push(x, ground(x, y), -y); U.push((x - o.x) / (o.w * o.s), (y - o.y) / (o.h * o.s)); }
+  for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) { const a = j * xs.length + i, b = a + 1, c = a + xs.length, d = c + 1; I.push(a, b, c, b, d, c); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I);
+  const m = new T.Mesh(g, shadowMat); shadowMat.side = T.DoubleSide; m.receiveShadow = true; m.renderOrder = -5; m.frustumCulled = false; S.add(m);
+}
+// soft dark spot where a shoe or a paw touches the ground
+const spot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+const spotGeo = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const makeSpot = (w, l) => { const m = new T.Mesh(spotGeo, new T.MeshBasicMaterial({ map: spot, transparent: true, depthWrite: false, toneMapped: false, color: 0x05060a, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -16 })); m.scale.set(w, 1, l); m.renderOrder = -4; S.add(m); return m; };
+
+// ---------------------------------------------------------------- people and animals
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+export const actors = [];
+function tune(mat, u) {                                                // each person gets only the sun that reaches the place where he stands
+  mat.metalness = 0; mat.envMapIntensity = 0;
+  mat.onBeforeCompile = s => { s.uniforms.uSun = u; s.fragmentShader = 'uniform float uSun;\n' + s.fragmentShader.replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= uSun;')); };
+  mat.customProgramCacheKey = () => 'sun';
+}
+async function actor(file, opt) {
+  const g = await loader.parseAsync(await get('models/' + file + '.glb', 'buf'), ''), o = g.scene, u = { value: 1 }, faces = [];
+  const ani = Math.min(8, R.capabilities.getMaxAnisotropy());
+  o.traverse(m => {
+    if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; const q = m.material; tune(q, u);
+    for (const k of ['map', 'normalMap']) if (q[k]) q[k].anisotropy = ani;
+    if (q.transparent || q.alphaTest) { q.transparent = false; q.alphaTest = 0.4; q.alphaToCoverage = true; q.side = T.DoubleSide; }
+    if (/Whisker/.test(q.name)) m.visible = false;
+    if (/Eye_/.test(q.name)) { q.color.multiplyScalar(0.45); q.emissive?.setScalar(0); }
+    if (/Fur/.test(q.name)) { q.color.multiplyScalar(0.62); q.roughness = 0.95; }
+    if (m.morphTargetDictionary) faces.push(m);
+  });
+  const h = new T.Group(); h.add(o); S.add(h);
+  const mx = new T.AnimationMixer(o), act = {}; for (const c of g.animations) { c.name = c.name.split('.')[0]; const a = mx.clipAction(c); a.play(); a.setEffectiveWeight(0); act[c.name] = a; a.time = Math.random() * c.duration; }
+  const bone = n => { let r; o.traverse(b => { if (b.isBone && b.name.replace(/[\s_]/g, '') === n) r = b; }); return r; };
+  const A = { file, h, o, u, mx, act, faces, w: {}, ang: 0, blink: 1 + Math.random() * 3, look: 0, lookTo: 0, ...opt }; A.rest = act.idle ? 'idle' : Object.keys(act).find(n => !/walk|run/.test(n)) || 'walk';
+  A.feet = opt.kind === 'person' ? ['L', 'R'].map(s => ({ thigh: bone(`Bip01${s}Thigh`), calf: bone(`Bip01${s}Calf`), foot: bone(`Bip01${s}Foot`), toe: bone(`Bip01${s}Toe0`), spot: makeSpot(0.24, 0.42), rest: 0.105 }))
+    : opt.kind === 'dog' ? ['L Toe0', 'R Toe0', 'L Finger0', 'R Finger0'].map(n => ({ foot: bone('dog' + n.replace(' ', '')), spot: makeSpot(0.17, 0.22), rest: 0.055 })) : [];
+  if (opt.kind === 'person') {                                         // find heel and toe tip while standing still
+    (act[A.rest] || act.walk).setEffectiveWeight(1); mx.update(0); h.updateMatrixWorld(true);
+    for (const f of A.feet) { f.foot.getWorldPosition(Vc); f.toe.getWorldPosition(Vb); Vt.subVectors(Vb, Vc).setY(0).normalize(); f.heel = f.foot.worldToLocal(new T.Vector3(Vc.x - Vt.x * 0.06, 0, Vc.z - Vt.z * 0.06)); f.tip = f.toe.worldToLocal(new T.Vector3(Vb.x + Vt.x * 0.06, 0, Vb.z + Vt.z * 0.06)); }
+  } else if (opt.kind === 'dog') { act.idle.setEffectiveWeight(1); mx.update(0); h.updateMatrixWorld(true); for (const f of A.feet) { f.foot.getWorldPosition(Vc); f.rest = Vc.y; } }
+  A.tail = opt.kind === 'cat' ? bone('Tail1') : null; A.neck = bone('Bip01Neck'); A.head = bone('Bip01Head'); A.touch = [A.neck, A.head, A.tail, ...(opt.kind === 'person' ? A.feet.flatMap(f => [f.thigh, f.calf, f.foot]) : [])].filter(Boolean).map(b => ({ bone: b, clean: b.quaternion.clone() })); A.under = makeSpot(...(opt.kind === 'person' ? [0.85, 0.95] : opt.kind === 'dog' ? [0.5, 1.25] : [0.26, 0.5]));
+  h.visible = false; actors.push(A); return A;
+}
+const Q = new T.Quaternion(), QA = new T.Quaternion(), QB = new T.Quaternion(), Va = new T.Vector3(), Vb = new T.Vector3(), Vc = new T.Vector3(), Vt = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
+function rotateWorld(b, q) { b.parent.getWorldQuaternion(QA); b.quaternion.premultiply(QB.copy(QA).invert().multiply(q).multiply(QA)); b.updateWorldMatrix(false, true); }
+function plantLeg(f, dy) {                                             // bends the knee so the shoe stands exactly on a ramp or step
+  f.thigh.getWorldPosition(Va); f.calf.getWorldPosition(Vb); f.foot.getWorldPosition(Vc); Vt.copy(Vc); Vt.y += dy; f.foot.getWorldQuaternion(Q); const keep = Q.clone();
+  const a = Va.distanceTo(Vb), b = Vb.distanceTo(Vc), d0 = Va.distanceTo(Vc), d = Math.min(Va.distanceTo(Vt), (a + b) * 0.9995), ang = x => Math.acos(T.MathUtils.clamp((a * a + b * b - x * x) / (2 * a * b), -1, 1));
+  const axis = new T.Vector3().crossVectors(Va.clone().sub(Vb), Vc.clone().sub(Vb)); if (axis.lengthSq() < 1e-8) return; axis.normalize();
+  rotateWorld(f.calf, new T.Quaternion().setFromAxisAngle(axis, ang(d) - ang(d0)));
+  f.foot.getWorldPosition(Vc); rotateWorld(f.thigh, new T.Quaternion().setFromUnitVectors(Vc.sub(Va).normalize(), Vt.sub(Va).normalize()));
+  f.foot.parent.getWorldQuaternion(QA); f.foot.quaternion.copy(QA.invert().multiply(keep)); f.foot.updateWorldMatrix(false, true);
+}
+const angleTo = (a, b) => { const d = (b - a) % (Math.PI * 2); return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d; };
+function glide(o, key, target, speed, dt, max = 1e9) {                  // moves a value to its target softly, without a sudden start or stop
+  if (o[key] == null) { o[key] = target; o[key + 'V'] = 0; return target; } if (!dt) return o[key]; o[key + 'V'] ??= 0;
+  const x = speed * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), lim = 2 * max / speed, d = Math.max(-lim, Math.min(lim, o[key] - target)), t = o[key] - d, q = (o[key + 'V'] + speed * d) * dt;
+  o[key + 'V'] = (o[key + 'V'] - speed * q) * e; return o[key] = t + (d + q) * e;
+}
+let clock = 8; export const time = () => clock;
+const OFF = { hidden: true, x: 60, y: -2, v: 0, dir: [1, 0], clip: 'idle' };
+function place(A) { return !A.mode ? OFF : A.mode === 'plan' ? at(A.plan, clock + A.start) : at(A.script, clock - A.t0); }
+function update(A, dt) {
+  A.dt = dt; const p = place(A), show = !p.hidden && p.x < 43 && p.x > -4.6; A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
+  const target = Math.atan2(p.dir[0], -p.dir[1]);
+  if (!A.shown) { A.ang = target; A.angV = 0; A.px = p.x; A.py = p.y; for (const k of ['w', 'feel', 'gap', 'goal']) A[k] = k === 'w' ? {} : null; }
+  A.goal = A.ang + angleTo(A.ang, target); glide(A, 'ang', A.goal, p.v > 0.05 ? 9 : 6.5, dt, 3.4); const turning = p.v < 0.05 ? Math.min(1, Math.abs(A.angV) / 1.2) : 0;
+  const real = A.kind === 'dog' && A.shown && dt > 0 ? Math.min(3.4, Math.hypot(p.x - A.px, p.y - A.py) / dt) : p.v; if (A.kind === 'dog') { if (!A.shown) A.v = null; glide(A, 'v', real, 14, dt); } else A.v = real; A.px = p.x; A.py = p.y; A.shown = true;
+  // walking clip runs exactly as fast as the ground passes, so shoes do not slide
+  const walk = Math.max(Math.min(1, Math.max(0, A.v) / (Math.min(A.speed, 1) * 0.6)), turning * 0.6), rest = p.clip !== 'walk' && A.act[p.clip] ? p.clip : A.rest, gait = A.run && A.act.run ? 'run' : 'walk';
+  for (const n in A.act) { const w = n === gait ? walk : n === rest ? 1 - walk : 0; glide(A.w, n, w, n === 'walk' ? 13 : 9, dt); }
+  let sum = 0; for (const n in A.act) sum += Math.max(0, A.w[n]); for (const n in A.act) A.act[n].setEffectiveWeight(Math.max(0, A.w[n]) / (sum || 1));
+  if (A.act.walk) A.act.walk.setEffectiveTimeScale(Math.max(0.35 + 0.5 * turning, A.v / A.speed)); if (A.act.run) A.act.run.setEffectiveTimeScale(Math.max(0.5, A.v / 2.85)); for (const b of A.touch) b.bone.quaternion.copy(b.clean); A.mx.update(dt); for (const b of A.touch) b.clean.copy(b.bone.quaternion);
+  const gy = stepGround(p.x, p.y); v3(p.x, p.y, gy, A.h.position); A.h.rotation.y = A.ang;
+  if (A.tail && A.w.sit > 0.01) { A.o.updateWorldMatrix(true, true); rotateWorld(A.tail, Q.setFromAxisAngle(Va.set(Math.cos(A.ang), 0, -Math.sin(A.ang)), 0.66 * A.w.sit)); }
+  // head turns, blinking, a small smile
+  if (A.neck && walk < 2) {
+    A.lookT = (A.lookT ?? 1) - dt; if (A.lookT < 0) { A.lookT = 1.6 + Math.random() * 3.5; A.lookTo = Math.random() < 0.4 ? 0 : (Math.random() - 0.5) * 0.9; }
+    glide(A, 'look', A.lookTo, 4, dt); A.o.updateWorldMatrix(true, true);
+    rotateWorld(A.neck, Q.setFromAxisAngle(UP, A.look * 0.4)); rotateWorld(A.head, Q.setFromAxisAngle(UP, A.look * 0.6));
+    A.blink -= dt; if (A.blink < -0.16) A.blink = 1.8 + Math.random() * 3.6; const e = A.blink < 0 ? Math.sin(Math.min(1, -A.blink / 0.16) * Math.PI) : 0;
+    for (const m of A.faces) { const D = m.morphTargetDictionary, I = m.morphTargetInfluences; I[D.blinkL] = I[D.blinkR] = e; I[D.smileL] = I[D.smileR] = A.smile || 0.12; }
+  }
+  // shoes on the real ground
+  A.h.updateMatrixWorld(true); let low = 0; const G = [];
+  for (const f of A.feet) { f.foot.getWorldPosition(Vc); const g = stepGround(Vc.x, -Vc.z); G.push(g); low = Math.min(low, g - gy); }
+  if (A.kind === 'person') {
+    A.h.position.y += low; A.h.updateMatrixWorld(true); A.feet.forEach((f, i) => { const dy = G[i] - gy - low; if (Math.abs(dy) > 0.0004) plantLeg(f, dy); });
+    // heel and toe tip of the lower shoe always touch the ground: no sinking, no floating
+    let gap = 9; for (const f of A.feet) for (const [b, q] of [[f.foot, f.heel], [f.toe, f.tip]]) { Vc.copy(q); b.localToWorld(Vc); gap = Math.min(gap, Vc.y - stepGround(Vc.x, -Vc.z)); }
+    A.h.position.y -= glide(A, 'gap', gap, 32, dt); A.h.updateMatrixWorld(true);
+  } else if (A.kind === 'dog') { let gap = 9; for (const f of A.feet) { f.foot.getWorldPosition(Vc); gap = Math.min(gap, Vc.y - stepGround(Vc.x, -Vc.z) - f.rest); } A.h.position.y -= glide(A, 'gap', gap, 32, dt); A.h.updateMatrixWorld(true); }
+  A.feet.forEach((f, i) => { f.foot.getWorldPosition(Vc); const up = Vc.y - G[i] - f.rest, s = Math.max(0, 1 - up / 0.13); f.spot.position.set(Vc.x + Math.sin(A.ang) * (A.kind === 'person' ? 0.07 : 0), G[i] + 0.004, Vc.z + Math.cos(A.ang) * (A.kind === 'person' ? 0.07 : 0)); f.spot.rotation.y = A.ang; f.spot.material.opacity = s * blobK; });
+  A.under.position.set(A.h.position.x, gy + 0.003, A.h.position.z); A.under.rotation.y = A.ang; A.under.material.opacity = blobK * 0.5;
+  A.u.value = lerp(sunAt(from, p.x, p.y, 1), sunAt(now, p.x, p.y, 1), mixT) * 0.35 * (1 - Math.exp(-dt * 8)) / 0.35 + A.u.value * Math.exp(-dt * 8); if (dt === 0) A.u.value = sunAt(now, p.x, p.y, 1);
+}
+
+// ---------------------------------------------------------------- falling leaves
+const leafN = 14, leaf = new T.InstancedMesh(new T.PlaneGeometry(0.05, 0.028), new T.MeshLambertMaterial({ color: 0x5d7030, side: T.DoubleSide }), leafN), Lf = Array.from({ length: leafN }, () => ({ t: Math.random() * 9, x: 0, y: 0, s: 1 }));
+leaf.frustumCulled = false; S.add(leaf); const M4 = new T.Matrix4(), Eu = new T.Euler();
+function leaves(dt, t) { Lf.forEach((l, i) => { l.t += dt; if (l.t > 11 || !l.on) { l.on = 1; l.t = l.t > 11 ? 0 : l.t; const tr = Math.random() < 0.6 ? 14.2 : 24; l.x = tr - Math.random() * 3 + 0.8; l.y = -3.3 + (Math.random() - 0.5) * 3; l.s = 0.7 + Math.random() * 0.7; l.p = Math.random() * 9; }
+  const g = ground(l.x, l.y), z = Math.max(g + 0.012, 4.4 - l.t * 0.62), fly = z > g + 0.02 ? 1 : 0; l.x -= dt * fly * 0.35; if (fly) l.r = t * 2.4 + l.p; Eu.set(fly * Math.sin(l.r) * 1.2, l.r, fly * Math.cos(l.r * 1.3) - Math.PI / 2 * 0, 'YXZ'); Q.setFromEuler(Eu); if (!fly) Q.setFromEuler(Eu.set(-Math.PI / 2, 0, l.r)); M4.compose(v3(l.x + fly * Math.sin(l.r * 0.5) * 0.25, l.y, z, Va), Q, Vb.setScalar(l.s)); leaf.setMatrixAt(i, M4); }); leaf.instanceMatrix.needsUpdate = true; }
+
+
+// ---------------------------------------------------------------- the cast: loaded when needed, hidden when free
+const SPEED = { Male_Adult_03: 0.821, Business_Female_02: 0.9347, Female_Adult_08: 1.322, Delivery_Male_01: 1.3484, Male_Adult_12: 1.0117, Chef_Female_01: 1.2138, Female_Adult_12: 1.5305, Male_Adult_17: 1.4954, Business_Male_04: 1.3484, Male_Adult_05: 1.0117, Security_Female_01: 1.2138, Security_Male_01: 1.0117, Construction_Female_01: 1.322, Gardener_Male_01: 1.0117, Male_Adult_01: 1.3484, Female_Adult_05: 0.9347, Shield: 0.625, Goose: 0.4, Cat: 0.17 };
+const cast = {};
+export function call(file) { return cast[file] ||= actor(file, { kind: file === 'Shield' ? 'dog' : file === 'Cat' || file === 'Goose' ? 'cat' : 'person', speed: SPEED[file] }).then(A => (A.name = file, A)); }
+export function stand(A, x, y, face = [-0.6, -0.8], clip = 'idle') { A.mode = 'script'; A.run = false; A.t0 = clock; A.script = plan({ speed: 1, once: 1, legs: [{ go: [[x, y], [x, y - 0.01]], stop: 1e6, face, clip }] }); }
+export function walk(A, pts, { face = [-0.6, -0.8], clip = 'idle', speed, run = false, gone = false } = {}) {
+  const here = A.mode && A.pos && !A.pos.hidden && A.h.visible, moving = here && A.pos.v > 0.1; if (here) pts = [[A.pos.x, A.pos.y], ...pts.filter((p, i) => i || Math.hypot(p[0] - A.pos.x, p[1] - A.pos.y) > 0.05)];
+  if (pts.length < 2) return 0; A.mode = 'script'; A.run = run; A.t0 = clock; const v = speed || (run ? 2.85 : A.kind === 'dog' ? 1.6 : A.speed);
+  A.script = plan({ speed: v, once: 1, legs: [{ go: pts, stop: gone ? 0.01 : 1e6, face: gone ? null : face, clip, soft: here && !moving }] }); return A.script.legs[0].dur;
+}
+export const free = A => { if (A) { A.mode = null; A.shown = false; } };
+export function crowd(on) { for (const f of ['Male_Adult_03', 'Business_Female_02']) call(f).then(A => { if (on) { A.mode = 'plan'; A.plan ||= plan(PEOPLE[f]); A.start = START[f] || 0; } else free(A); }); call('Cat').then(A => { A.mode = on ? 'plan' : null; A.plan ||= plan(CAT); A.start = 3; }); }
+
+// ---------------------------------------------------------------- vans and things that stand on the street
+let shine; function reflection() { if (shine) return shine; const s = new T.Scene(), g = new T.SphereGeometry(10, 24, 16), c = [], p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10; const k = y > 0 ? [0.55 + 0.5 * y, 0.62 + 0.55 * y, 0.75 + 0.75 * y] : [0.16, 0.14, 0.12]; c.push(...k); } g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); s.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide }))); const pm = new T.PMREMGenerator(R); shine = pm.fromScene(s, 0.03).texture; pm.dispose(); return shine; }
+const shiny = [];
+async function thing(file) { const g = await loader.parseAsync(await get('models/' + file + '.glb', 'buf'), ''); const u = { value: 1 }; g.scene.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; const metal = m.material.metalness; tune(m.material, u); if (/van/.test(file)) { m.material.metalness = m.material.name === 'metal' ? 0.6 : 0; m.material.envMap = reflection(); m.material.customProgramCacheKey = () => 'sun-env'; shiny.push(m.material); } else m.material.metalness = Math.min(0.2, metal); } }); return { o: g.scene, u }; }
+const vans = {};
+export function van(file) {
+  return vans[file] ||= thing(file).then(({ o, u }) => { const h = new T.Group(); h.add(o); S.add(h); h.visible = false; const V = { name: file, kind: 'van', h, u, wheels: [], blink: [], px: 0 }; o.traverse(m => { if (/Wheel/.test(m.name) && !/Wheel/.test(m.parent?.name || '')) V.wheels.push(m); if (m.isMesh && m.material.name === 'amber') { m.material = m.material.clone(); tune(m.material, u); m.material.emissive.set(0xff7a00); m.material.emissiveIntensity = 0; V.blink.push(m.material); } }); V.under = makeSpot(2.7, 5.6); things.push(V); return V; });
+}
+const things = [];
+export function drive(V, pts, { gone = false } = {}) { const here = V.mode && V.h.visible; if (here) pts = [[V.pos.x, V.pos.y], ...pts]; V.mode = 1; V.t0 = clock; V.script = plan({ speed: 6.5, once: 1, legs: [{ go: pts, stop: gone ? 0.01 : 1e6, face: gone ? null : [-1, 0], soft: here }] }); V.warn = false; return V.script.legs[0].dur; }
+export function park(V, x, y, warn = false) { V.mode = 1; V.t0 = clock; V.script = plan({ speed: 5, once: 1, legs: [{ go: [[x + 0.02, y], [x, y]], stop: 1e6, face: [-1, 0] }] }); V.warn = warn; }
+function updateVan(V, dt) {
+  const p = V.mode ? at(V.script, clock - V.t0) : OFF; V.pos = p; const on = !p.hidden && p.x < 58 && p.x > -10; V.h.visible = V.under.visible = on; if (!on) return; const g = (ground(p.x, p.y - 0.8) + ground(p.x, p.y + 0.8)) / 2; v3(p.x, p.y, g, V.h.position); const a = Math.atan2(p.dir[0], -p.dir[1]); glide(V, 'ang', V.ang == null ? a : V.ang + angleTo(V.ang, a), 4, dt); V.h.rotation.y = V.ang;
+  for (const w of V.wheels) w.rotateX(p.v * dt / 0.34); V.u.value = lerp(sunAt(from, p.x, p.y, 1), sunAt(now, p.x, p.y, 1), mixT); V.under.position.set(V.h.position.x, g + 0.01, V.h.position.z); V.under.rotation.y = V.ang; V.under.material.opacity = blobK; for (const m of V.blink) m.emissiveIntensity = V.warn && clock % 0.9 < 0.45 ? 5 : 0;
+}
+// defenses that can be seen
+export const SPOT = { left: [1.55, -1.45], door: [8.3, -1.5], right: [12.0, -1.75], road: [10.5, -5.5], inside: [4.6, -0.1] };
+const props = {}; let halo;
+const glowTex = () => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); };
+const glow = glowTex(); const sprite = (color, size, add = true) => { const s = new T.Sprite(new T.SpriteMaterial({ map: glow, color, transparent: true, depthWrite: false, toneMapped: false, blending: add ? T.AdditiveBlending : T.NormalBlending })); s.scale.setScalar(size); S.add(s); s.visible = false; return s; };
+async function prop(key, file) { if (props[key]) return props[key]; const { o, u } = await thing(file); const h = new T.Group(); h.add(o); S.add(h); h.visible = false; return props[key] = { h, u, pop: 0 }; }
+export async function showCard(id, place, on) {
+  const [x, y] = SPOT[place] || [0, 0]; let p;
+  if (id === 'lamp') { p = await prop('lamp-' + place, 'lamp'); v3(x + (place === 'left' ? -0.55 : 0.5), y - 0.2, ground(x, y), p.h.position); p.glow ||= sprite(0xffc36b, 1.5); p.glow.position.copy(p.h.position); p.glow.position.y += 3.4; p.glow.visible = on; const l = lamps[place === 'left' ? 1 : 3]; if (on) { l.position.copy(p.glow.position); l.extra = 7; } else l.extra = 0; }
+  else if (id === 'camera') { p = await prop('camera-' + place, 'camera'); const at = { left: [0.6, -0.28, 3.0], door: [7.5, -0.42, 3.95], right: [12.6, 0.02, 2.9] }[place]; v3(...at, p.h.position); p.h.scale.setScalar(1.7); p.turn = 0.55; p.led ||= sprite(0xff3b30, 0.22); p.led.position.copy(p.h.position); p.led.visible = on; }
+  else if (id === 'stock') { p = await prop('stock', 'boxes'); v3(3.55, -0.75, ground(3.5, -1), p.h.position); p.h.scale.setScalar(1.15); }
+  else if (id === 'spare') { p = await prop('spare', 'toolbox'); v3(6.55, -0.62, ground(6, -1), p.h.position); p.h.scale.setScalar(1.35); p.h.rotation.y = 0.5; }
+  else if (id === 'crumbs') { p = props['crumbs-' + place]; if (!p) { const { o, u } = await thing('croissant'), h = new T.Group(); for (let i = 0; i < 7; i++) { const c = o.clone(); v3(-0.62 * i * (place === 'left' ? 1 : -1), -0.35 * Math.sin(i * 1.1) - i * 0.12, 0, c.position); c.scale.setScalar(1.25); c.rotation.y = i * 2.1; h.add(c); } S.add(h); p = props['crumbs-' + place] = { h, u, pop: 0 }; } v3(x + (place === 'left' ? -0.6 : 0.9), y - 0.5, ground(x, y) + 0.005, p.h.position); }
+  else if (id === 'guard') { const A = await call(place === 'left' ? 'Security_Female_01' : 'Security_Male_01'); if (on) stand(A, x, y, place === 'left' ? [-0.95, -0.4] : place === 'right' ? [0.5, -0.85] : [-0.4, -0.9]); else free(A); return; }
+  else if (id === 'service') { const A = await call('Construction_Female_01'); if (on) stand(A, 6.0, -0.55, [0.1, 1], 'work'); else free(A); return; }
+  else if (id === 'second') { const V = await van('van2'); if (on) park(V, 19.5, -5.7); else V.mode = null; return; }
+  else if (id === 'shutters') { shutters(on ? 0.16 : 0); return; }
+  else return;
+  if (on && !p.h.visible) p.pop = 0.001; p.h.visible = on;
+}
+export function clearCards() { for (const k in props) { props[k].h.visible = false; if (props[k].glow) props[k].glow.visible = false; if (props[k].led) props[k].led.visible = false; } lamps.forEach((l, i) => { l.extra = 0; v3(...lampSpots[i].slice(0, 3), l.position); }); shutters(0); for (const f of ['Security_Female_01', 'Security_Male_01', 'Construction_Female_01']) cast[f]?.then(free); vans.van2?.then(V => V.mode = null); vans.van?.then(V => V.mode = null); }
+// roller shutters in front of the shop windows
+const shut = { v: 0, to: 0, m: [] }; export function shutters(to) {
+  if (!shut.m.length) { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'); for (let i = 0; i < 32; i++) { const g = x.createLinearGradient(0, i * 8, 0, i * 8 + 8); g.addColorStop(0, '#6d7378'); g.addColorStop(0.35, '#a9afb3'); g.addColorStop(0.8, '#8b9196'); g.addColorStop(1, '#3f4448'); x.fillStyle = g; x.fillRect(0, i * 8, 64, 8); } for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(60,45,30,${Math.random() * 0.12})`; x.fillRect(Math.random() * 64, Math.random() * 256, 1 + Math.random() * 3, 4 + Math.random() * 22); }
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; for (const [a, b] of [[3.42, 6.62], [6.85, 8.15], [8.38, 11.58]]) { const g = new T.PlaneGeometry(b - a, 1); g.translate(0, -0.5, 0); const u = { value: 1 }, m = new T.Mesh(g, new T.MeshStandardMaterial({ map: t.clone(), roughness: 0.6 })); tune(m.material, u); m.u = u; v3((a + b) / 2, -0.17, 2.86, m.position); m.receiveShadow = true; S.add(m); shut.m.push(m); } }
+  shut.to = to;
+}
+// smoke, sparks and dust
+class Puff { constructor(n, add) { this.n = n; this.d = Array.from({ length: n }, () => ({ t: 9 })); const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('c', new T.BufferAttribute(new Float32Array(n * 4), 4)); g.setAttribute('s', new T.BufferAttribute(new Float32Array(n), 1)); this.p = new T.Points(g, new T.ShaderMaterial({ uniforms: { map: { value: glow }, h: { value: 800 } }, transparent: true, depthWrite: false, toneMapped: false, blending: add ? T.AdditiveBlending : T.NormalBlending, vertexShader: 'attribute vec4 c; attribute float s; varying vec4 vc; uniform float h; void main(){ vc = c; vec4 m = modelViewMatrix * vec4( position, 1.0 ); gl_PointSize = s * h / -m.z; gl_Position = projectionMatrix * m; }', fragmentShader: `varying vec4 vc; uniform sampler2D map; float h( vec2 q ){ return fract( sin( dot( q, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); } float n( vec2 q ){ vec2 i = floor( q ), f = fract( q ); f = f * f * ( 3. - 2. * f ); return mix( mix( h( i ), h( i + vec2( 1, 0 ) ), f.x ), mix( h( i + vec2( 0, 1 ) ), h( i + vec2( 1, 1 ) ), f.x ), f.y ); } void main(){ vec2 q = gl_PointCoord - 0.5; ${ add ? 'gl_FragColor = vec4( vc.rgb, vc.a * texture2D( map, gl_PointCoord ).a ); return;' : '' } float e = length( q ) * 2.0; float v = n( q * 5.0 + vc.a * 1.7 + 7.0 ) * 0.6 + n( q * 11.0 - vc.a ) * 0.4; float a = smoothstep( 1.0, 0.25, e + ( v - 0.5 ) * 0.9 ); gl_FragColor = vec4( vc.rgb * ( 0.7 + 0.6 * v ) * ( 1.15 + 0.5 * -q.y ), vc.a * a ); }` })); this.p.frustumCulled = false; S.add(this.p); }
+  add(o) { const d = this.d.find(d => d.t >= (d.life || 0)); if (d) Object.assign(d, { t: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, s0: 0.1, s1: 0.1, c: [1, 1, 1], a: 1 }, o); }
+  step(dt) { const P = this.p.geometry.attributes; this.d.forEach((d, i) => { d.t += dt; const k = d.t / (d.life || 1); if (k >= 1 || !d.life) { P.s.array[i] = 0; return; } d.vz -= d.g * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; P.position.setXYZ(i, d.x, d.z, -d.y); P.s.array[i] = lerp(d.s0, d.s1, k); P.c.setXYZW(i, ...d.c, d.a * Math.min(1, k * 6) * (1 - k)); }); P.position.needsUpdate = P.c.needsUpdate = P.s.needsUpdate = true; } }
+let smoke, sparks; const fx = { smoke: 0 };
+export const setSmoke = v => fx.smoke = v;
+export function burst(x, y, z, kind = 'gold', n = 24) { const C = { gold: [1, 0.72, 0.2], orange: [1, 0.4, 0.08], green: [0.3, 1, 0.45] }[kind]; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 0.8 + Math.random() * 1.8; sparks.add({ x, y, z, vx: Math.cos(a) * v * 0.7, vy: Math.sin(a) * v * 0.5, vz: 1 + Math.random() * 2.2, g: 5, life: 0.7 + Math.random() * 0.7, s0: 0.13, s1: 0.03, c: C }); } }
+// rain and storm light on top of the picture
+const rain = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { t: { value: 0 }, k: { value: 0 }, a: { value: 0.6 }, f: { value: 0 } }, vertexShader: 'varying vec2 p; void main(){ p = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+  fragmentShader: `varying vec2 p; uniform float t, k, a, f; float h( vec2 q ){ return fract( sin( dot( q, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
+  float layer( vec2 u, float s, float v ){ u.x += u.y * 0.16; u *= vec2( s * a, s * 0.09 ); float c = floor( u.x ); u.y += t * v + h( vec2( c, s ) ) * 20.0; float r = floor( u.y ), x = fract( u.x ) - 0.5, y = fract( u.y ); float on = step( 0.72, h( vec2( c, r ) + s ) ); return on * smoothstep( 0.10, 0.0, abs( x + ( h( vec2( r, c ) ) - 0.5 ) * 0.6 ) ) * smoothstep( 0.0, 0.5, y ) * smoothstep( 1.0, 0.75, y ); }
+  void main(){ float r = layer( p, 60.0, 9.0 ) * 0.34 + layer( p + 0.3, 95.0, 11.0 ) * 0.22 + layer( p + 0.7, 150.0, 13.0 ) * 0.13; gl_FragColor = vec4( vec3( 0.80, 0.87, 0.95 ), r * k ); gl_FragColor = mix( gl_FragColor, vec4( 0.9, 0.95, 1.0, 1.0 ), f * 0.32 ); }` }));
+rain.frustumCulled = false; rain.renderOrder = 50; rain.visible = false; S.add(rain); let stormTo = 0, stormV = 0, flash = 0;
+export const storm = v => { stormTo = v; }; export const lightning = () => { flash = 1; };
+
+// ---------------------------------------------------------------- which part of the picture is on the screen
+const AR = 0.75; export const view = { cx: 0.44, cy: 0.5, z: 1, tx: 0.44, ty: 0.5, tz: 1, a: 0.6 }; let quality = Math.min(2, globalThis.devicePixelRatio || 1), canvas; export const speed = { fps: 60, low: 999 };
+export function look(name, now_) { Object.assign(view, { street: { tx: 0.44, ty: 0.5, tz: 1 }, shop: { tx: 0.40, ty: 0.40, tz: 1.45 }, plan: { tx: 0.46, ty: 0.39, tz: 1.08 }, right: { tx: 0.62, ty: 0.42, tz: 1.5 }, left: { tx: 0.2, ty: 0.36, tz: 1.5 } }[name]); if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = view.tz; } }
+export function follow(A) { view.follow = A; }
+export function resize() { if (!canvas) return; const r = canvas.parentElement.getBoundingClientRect(); if (!r.width || !r.height) return; view.a = r.width / r.height; R.setPixelRatio(Math.min(devicePixelRatio, quality)); R.setSize(r.width, r.height, false); view.w_ = r.width; view.h_ = r.height; smoke && (smoke.p.material.uniforms.h.value = sparks.p.material.uniforms.h.value = r.height * R.getPixelRatio() * 1.1); }
+const V2 = new T.Vector3();
+function rectFor(cx, cy, z, a) { const w = Math.min(1, a / AR) / z, h = Math.min(1, AR / a) / z; cx = T.MathUtils.clamp(cx, w / 2, 1 - w / 2); cy = T.MathUtils.clamp(cy, h / 2, 1 - h / 2); return [cx - w / 2, cy - h / 2, w, h]; }
+function useRect([x, y, w, h]) { bgU.rect.value.set(x, y, w, h); cam.setViewOffset(1440, 1920, x * 1440, (1 - y - h) * 1920, w * 1440, h * 1920); view.r = [x, y, w, h]; }
+function camera(dt) { if (view.follow?.h?.visible) { V2.copy(view.follow.h.position); V2.y += 0.9; V2.project(base); view.tx = V2.x / 2 + 0.5; view.ty = V2.y / 2 + 0.5; } const k = dt ? 1 - Math.exp(-dt * 3.2) : 1; for (const [a, b] of [['z', 'tz'], ['cx', 'tx'], ['cy', 'ty']]) view[a] = lerp(view[a], view[b], k); useRect(rectFor(view.cx, view.cy, view.z, view.a)); }
+export function toScreen(x, y, z) { v3(x, y, z, V2).project(cam); return [(V2.x / 2 + 0.5) * view.w_, (0.5 - V2.y / 2) * view.h_]; }
+
+// ---------------------------------------------------------------- day, night and the clock
+const pics = {}; export const lightNow = () => now;
+export function setLight(n, quick) { if (n === now && !quick) return; from = quick ? n : mixT < 0.5 ? from : now; now = n; mixT = quick ? 1 : 0; useLight(); }
+function useLight() { bgU.a.value = pics[from]; bgU.b.value = pics[now]; const e = i => new T.Vector3(i === 0, i === 1, i === 2); shadowMat.uniforms.wa.value.copy(e(LIGHTS.indexOf(from))); shadowMat.uniforms.wb.value.copy(e(LIGHTS.indexOf(now))); }
+let run = 0; export const wallTime = () => run;
+export function step(dt) {
+  run += dt; clock += dt; stormV = lerp(stormV, stormTo, 1 - Math.exp(-dt * 1.4)); gloom = stormV * 0.95; flash = Math.max(0, flash - dt * 1.8); windNow = 1 + stormV * 5.5; bgU.time.value += dt * (1 + stormV * 0.9); bgU.wind.value = windNow; bgU.gloom.value = gloom; rain.visible = stormV > 0.02; rain.material.uniforms.t.value = run; rain.material.uniforms.k.value = stormV; rain.material.uniforms.a.value = view.a; rain.material.uniforms.f.value = flash;
+  if (mixT < 1) mixT = Math.min(1, mixT + dt / 3); const k = mixT * mixT * (3 - 2 * mixT); bgU.k.value = k; shadowMat.uniforms.k.value = k; applyLight(k);
+  const lum = 0.35 + 0.65 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.6); for (const m of shiny) m.envMapIntensity = lum;
+  for (const A of actors) update(A, dt); for (const V of things) updateVan(V, dt); leaves(dt, run);
+  for (const key in props) { const p = props[key]; if (!p.h.visible) continue; if (p.pop < 1) { p.pop = Math.min(1, p.pop + dt * 2.6); const q = p.pop, b = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2; p.base ??= p.h.scale.x; p.h.scale.setScalar(p.base * Math.max(0.02, b)); } if (p.turn) p.h.rotation.y = 0.15 + Math.sin(run * 0.8) * p.turn; if (p.led?.visible) p.led.material.opacity = run % 1.6 < 0.8 ? 0.9 : 0.25; const q = p.h.position; p.u.value = sunAt(now, q.x, -q.z, 1); }
+  shut.v += Math.sign(shut.to - shut.v) * Math.min(Math.abs(shut.to - shut.v), dt * 0.7); for (const m of shut.m) { m.visible = shut.v > 0.01; m.scale.y = Math.max(0.01, 2.0 * shut.v); m.material.map.repeat.y = shut.v; m.material.map.offset.y = 0; m.u.value = sunAt(now, m.position.x, -0.5, 1); }
+  if (fx.smoke > 0.01 && Math.random() < dt * 34 * fx.smoke) smoke.add({ x: 4.6 + Math.random() * 1.6, y: -0.35, z: 1.9 + Math.random() * 0.5, vx: -0.25 + Math.random() * 0.6, vy: -0.28, vz: 0.42 + Math.random() * 0.3, life: 2.6 + Math.random(), s0: 0.35, s1: 1.9, c: [0.34, 0.33, 0.33].map(v => v * (0.6 + 0.7 * lum)), a: 0.42 * Math.min(1, fx.smoke) });
+  smoke.step(dt); sparks.step(dt); camera(dt);
+}
+export function draw() { R.setRenderTarget(null); R.clear(); R.render(S, cam); }
+// one small picture of the shop in another light, for the 100 futures
+export function drawTile(rt, light, rect, dark = 0) {
+  const keep = [from, now, mixT, gloom, bgU.k.value, view.r, rain.visible]; from = now = light; mixT = 1; gloom = dark; bgU.gloom.value = dark; bgU.k.value = 1; shadowMat.uniforms.k.value = 1; useLight(); applyLight(1); rain.visible = false; useRect(rect); const tone = R.toneMapping; R.setRenderTarget(rt); R.clear(); R.render(S, cam); R.setRenderTarget(null);
+  [from, now, mixT, gloom] = keep; bgU.k.value = keep[4]; shadowMat.uniforms.k.value = keep[4]; bgU.gloom.value = gloom; rain.visible = keep[6]; useLight(); applyLight(mixT * mixT * (3 - 2 * mixT)); useRect(keep[5]);
+}
+
+// ---------------------------------------------------------------- start and change of place
+export async function open(canvas_, progress) {
+  canvas = canvas_; R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.CustomToneMapping; R.autoClear = false; sun.shadow.mapSize.setScalar(2048); smoke = new Puff(70, false); sparks = new Puff(120, true); smoke.p.renderOrder = 20; sparks.p.renderOrder = 21; addEventListener('resize', resize);
+}
+const streets = {}; export let shopNow = null;
+export async function loadStreet(id, bytes) {
+  onBytes = bytes || (() => {}); if (!streets[id]) { const dir = 'streets/' + id + '/'; const s = { L: await get(dir + 'street.json', 'json') }; const [d, m, sunBin, ...p] = await Promise.all([picture(dir + 'depth.png', T.NearestFilter), picture(dir + 'leaves.webp'), get('streets/sun.bin', 'buf'), ...LIGHTS.map(k => picture(dir + k + '.webp'))]); Object.assign(s, { d, m, vis: new Uint8Array(sunBin), pics: Object.fromEntries(LIGHTS.map((k, i) => [k, p[i]])) }); streets[id] = s; }
+  for (const k in streets) if (k !== id) { const o = streets[k]; o.d.dispose(); o.m.dispose(); for (const n in o.pics) o.pics[n].dispose(); delete streets[k]; }   // keep only one street in the memory of the phone
+  const s = streets[id]; L = s.L; vis = s.vis; Object.assign(pics, s.pics); bgU.depth.value = s.d; bgU.mask.value = s.m; shopNow = id;
+  const pv = v3(...L.cam.pos), lk = v3(...L.cam.look, new T.Vector3()); for (const c of [cam, base]) { c.position.copy(pv); c.up.set(0, 1, 0); c.lookAt(lk); c.updateMatrixWorld(); c.updateProjectionMatrix(); }
+  if (!shadowMat.uniforms.va.value) { const o = L.vis, g = new Uint8Array(o.w * o.h * 4); for (let i = 0; i < o.w * o.h; i++) { for (let c = 0; c < 3; c++) g[i * 4 + c] = vis[i * 8 + c * 2]; g[i * 4 + 3] = 255; } const vt = new T.DataTexture(g, o.w, o.h); vt.minFilter = vt.magFilter = T.LinearFilter; vt.needsUpdate = true; shadowMat.uniforms.va.value = vt; makeGround(); }
+  setLight(now, true); resize();
+}
+let last = 0, frames = 0, ft = 0, slow = 0;
+export function measure(t) { frames++; if (t - ft > 1000) { const f = Math.round(frames * 1000 / (t - ft)); speed.fps = f; if (run > 6) { speed.low = Math.min(speed.low, f); slow = f < 42 ? slow + 1 : 0; if (slow > 2 && quality > 1) { quality = Math.max(1, quality - 0.35); slow = 0; resize(); } } speed.quality = quality; frames = 0; ft = t; } }

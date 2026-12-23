@@ -1,0 +1,64 @@
+BUSINESS TROUBLE: DEFENSE GAME. Licenses
+
+1. People and dog: Microsoft Rocketbox Avatar Library
+https://github.com/microsoft/Microsoft-Rocketbox
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+2. Cat: 3D models by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+Changed: fewer polygons, darker eyes and fur, whiskers hidden.
+
+3. Poly Haven (https://polyhaven.com), CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+asphalt_03, brick_wall_09, carrot_cake, clay_roof_tiles_02, clean_asphalt, concrete_pavement, covered_car, croissant, dark_planks, exterior_aircon_unit, fire_hydrant, granite_tile, grey_plaster_02, herringbone_pavement_02, marble_01, metal_trash_can, modular_street_seating, modular_urban_apartments_facade, oak_wood_planks, outdoor_table_chair_set_01, painted_plaster_wall, planter_box_02, plastered_wall_04, potted_plant_01, potted_plant_02, rectangular_paving, security_camera_01, shrub_01, standing_chalkboard_01, strawberry_chocolate_cake, street_lamp_01, street_lamp_02, tree_small_02, utility_box_01, water_manhole_cover, weed_plant_02, wicker_basket_01, wooden_display_shelves_01, yellow_plaster_02, qwantani_sunrise_puresky, kloofendal_48d_partly_cloudy_puresky, qwantani_sunset_puresky, qwantani_moonrise_puresky
+
+4. three.js
+
+The MIT License
+
+Copyright © 2010-2025 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+5. meshoptimizer
+
+meshoptimizer: MIT License, Copyright (c) 2016-2026 Arseny Kapoulkine

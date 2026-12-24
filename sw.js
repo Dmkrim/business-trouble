@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v01-3', EXTRA = 'business-trouble-flowers';   // EXTRA: streets that are downloaded when the player opens them
+const NAME = 'business-trouble-v01-4', EXTRA = 'business-trouble-flowers';   // EXTRA: streets that are downloaded when the player opens them
 const FILES = [
  "./",
  "./icons/coin.webp",

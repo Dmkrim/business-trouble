@@ -8,7 +8,7 @@ import * as Snd from './sound.js';
 import * as Act from './action.js';
 import * as Strip from './strip.js';
 
-export const VERSION = 'V01.3';
+export const VERSION = 'V01.4';
 const $ = id => document.getElementById(id), stage = $('stage'), panel = $('panel'), screen = $('screen'), marks = $('marks'), words = $('words'), pop = $('pop');
 const ico = (n, a = '') => `<img src="icons3d/${n}.webp" alt="" ${a}>`, money = v => '$' + Math.round(v).toLocaleString('en-US'), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const soft = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -169,6 +169,6 @@ async function boot() {
   await St.open($('view')); await St.loadStreet(first, add); await Promise.all(['Male_Adult_03', 'Business_Female_02', 'Shield', 'Cat', SHOPS.find(s => s.id === first).ownerModel].map(f => St.call(f))); St.setLight('noon', true); St.look('street', true); idleStreet(); if (!save.seen.first) { save.seen.first = 1; keep(); } home(); for (let i = 0; i < 3; i++) St.step(0.02); St.draw(); $('load').classList.add('gone'); new ResizeObserver(() => { St.resize(); if (Wall.isOn()) Wall.layout(); }).observe(stage);
   if (!new URLSearchParams(location.search).has('still')) requestAnimationFrame(loop); setTimeout(() => { for (const f of ['Male_Adult_01', 'Female_Adult_05']) St.call(f).catch(() => {}); St.van('van').catch(() => {}); St.van('van2').catch(() => {}); Wall.load().catch(() => {}); }, 2500);
 }
-window.bt = { Act, St, Wall, E, LEVELS, get G() { return G; }, start, frame, save: () => save, home, map };
+window.bt = { frontOf: Act.front, Act, St, Wall, E, LEVELS, get G() { return G; }, start, frame, save: () => save, home, map };
 boot().catch(e => { console.error(e); $('msg').textContent = 'The game could not load. Check the internet connection and open it again.'; });
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !G) location.reload(); }); navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); }

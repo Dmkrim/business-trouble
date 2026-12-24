@@ -239,7 +239,7 @@ function leaves(dt, t) { Lf.forEach((l, i) => { l.t += dt; if (l.t > 11 || !l.on
 
 
 // ---------------------------------------------------------------- the cast: loaded when needed, hidden when free
-const SPEED = { Male_Adult_03: 0.821, Business_Female_02: 0.9347, Female_Adult_08: 1.322, Delivery_Male_01: 1.3484, Male_Adult_12: 1.0117, Chef_Female_01: 1.2138, Female_Adult_12: 1.5305, Male_Adult_17: 1.4954, Business_Male_04: 1.3484, Male_Adult_05: 1.0117, Security_Female_01: 1.2138, Security_Male_01: 1.0117, Construction_Female_01: 1.322, Gardener_Male_01: 1.0117, Male_Adult_01: 1.3484, Female_Adult_05: 0.9347, Shield: 0.625, Goose: 0.4, Cat: 0.17 };
+const SPEED = { Male_Adult_03: 0.821, Business_Female_02: 0.9347, Female_Adult_08: 1.322, Delivery_Male_01: 1.3484, Male_Adult_12: 1.0117, Chef_Female_01: 1.2138, Female_Adult_12: 1.5305, Male_Adult_17: 1.4954, Business_Male_04: 1.3484, Male_Adult_20: 1.0117, Male_Adult_06: 1.3484, Male_Adult_09: 1.4954, Male_Adult_16: 1.0117, Male_Adult_10: 1.3484, Female_Adult_04: 1.322, Male_Adult_11: 1.0117, Security_Female_01: 1.2138, Security_Male_01: 1.0117, Construction_Female_01: 1.322, Gardener_Male_01: 1.0117, Male_Adult_01: 1.3484, Female_Adult_05: 0.9347, Shield: 0.625, Goose: 0.4, Cat: 0.17 };
 const cast = {};
 export function call(file) { return cast[file] ||= actor(file, { kind: file === 'Shield' ? 'dog' : file === 'Cat' || file === 'Goose' ? 'cat' : 'person', speed: SPEED[file] }).then(A => (A.name = file, A)); }
 export function stand(A, x, y, face = [-0.6, -0.8], clip = 'idle') { A.mode = 'script'; A.run = false; A.t0 = clock; A.script = plan({ speed: 1, once: 1, legs: [{ go: [[x, y], [x, y - 0.01]], stop: 1e6, face, clip }] }); }
@@ -251,7 +251,7 @@ export function walk(A, pts, { face = [-0.6, -0.8], clip = 'idle', speed, run = 
 export const free = A => { if (A) { A.mode = null; A.shown = false; A.pose = null; A.big = 0; A.h.scale.setScalar(1); A.look = 0; } };
 // free movement for the action: action.js writes the place, the speed and the direction into A.f
 export function hold(A, x, y, dir = [0, -1]) { A.mode = 'free'; A.f = { x, y, z: 0, tilt: 0, v: 0, dir, clip: 'idle', turn: 16 }; A.pose = { push: 0, wind: 0, up: 0, carry: 0, work: 0, serve: 0, flap: 0 }; A.run = false; return A; }
-const spare = {}; export async function spawn(file) { const L_ = spare[file] ||= []; let A = L_.find(a => !a.mode && !a.busy); if (!A) { A = await actor(file, { kind: file === 'Goose' ? 'cat' : 'person', speed: SPEED[file] }); A.name = file; if (L_.length && file !== 'Goose') { const c = [[0.72, 0.82, 1.1], [1.12, 0.82, 0.7], [0.75, 1.0, 0.72], [1.1, 1.02, 0.7]][(L_.length - 1) % 4]; A.o.traverse(m => { if (m.isMesh && /body/i.test(m.material.name)) m.material.color.setRGB(...c); }); } L_.push(A); } A.busy = true; return A; }
+const spare = {}; export async function spawn(file) { const L_ = spare[file] ||= []; let A = L_.find(a => !a.mode && !a.busy); if (!A) { A = await actor(file, { kind: file === 'Goose' ? 'cat' : 'person', speed: SPEED[file] }); A.name = file; L_.push(A); } A.busy = true; return A; }
 export function release(A) { A.busy = false; free(A); }
 export const slowSun = () => sun.color.r;
 export function crowd(on) { for (const f of ['Male_Adult_03', 'Business_Female_02']) call(f).then(A => { if (on) { A.mode = 'plan'; A.plan ||= plan(PEOPLE[f]); A.start = START[f] || 0; } else free(A); }); call('Cat').then(A => { A.mode = on ? 'plan' : null; A.plan ||= plan(CAT); A.start = 3; }); }
@@ -303,6 +303,7 @@ export async function item(kind) {
 }
 export const drop = p => { p.on = false; p.h.visible = p.under.visible = false; };
 function items() { for (const k in loose) for (const p of loose[k]) { p.h.visible = p.under.visible = p.on; if (!p.on) continue; const g = ground(p.x, p.y); v3(p.x, p.y, g + p.z, p.h.position); p.h.rotation.set(p.rx, p.ry, 0, 'YXZ'); p.h.scale.setScalar(p.base * p.k); p.under.position.set(p.x, g + 0.004, -p.y); p.under.material.opacity = blobK * Math.max(0.1, 0.8 - p.z * 0.5); p.u.value = sunAt(now, p.x, p.y, 1); } }
+export const vansNow = () => things.filter(V => V.mode && V.h.visible && V.pos && !V.pos.hidden).map(V => V.pos);
 export const equipment = (id, place) => props[id + '-' + place];
 export function dust(x, y, n = 6, k = 1) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; smoke.add({ x: x + Math.cos(a) * 0.15, y: y + Math.sin(a) * 0.15, z: 0.12, vx: Math.cos(a) * 1.1 * k, vy: Math.sin(a) * 0.9 * k, vz: 0.35, g: 0.3, life: 0.5 + Math.random() * 0.3, s0: 0.25 * k, s1: 0.8 * k, c: [0.5, 0.45, 0.38], a: 0.4 }); } }
 export function feathers(x, y) { for (let i = 0; i < 12; i++) { const a = Math.random() * 6.28; smoke.add({ x, y, z: 0.5, vx: Math.cos(a) * 1.3, vy: Math.sin(a) * 1.1, vz: 1.2 + Math.random(), g: 2.2, life: 1.1, s0: 0.1, s1: 0.07, c: [0.95, 0.95, 0.92], a: 1 }); } }

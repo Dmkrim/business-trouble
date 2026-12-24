@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v01-2', EXTRA = 'business-trouble-flowers';   // EXTRA: streets that are downloaded when the player opens them
+const NAME = 'business-trouble-v01-3', EXTRA = 'business-trouble-flowers';   // EXTRA: streets that are downloaded when the player opens them
 const FILES = [
  "./",
  "./icons/coin.webp",
@@ -85,6 +85,7 @@ const FILES = [
  "./models/Chef_Female_01.glb",
  "./models/Construction_Female_01.glb",
  "./models/Delivery_Male_01.glb",
+ "./models/Female_Adult_04.glb",
  "./models/Female_Adult_05.glb",
  "./models/Female_Adult_08.glb",
  "./models/Female_Adult_12.glb",
@@ -92,9 +93,14 @@ const FILES = [
  "./models/Goose.glb",
  "./models/Male_Adult_01.glb",
  "./models/Male_Adult_03.glb",
- "./models/Male_Adult_05.glb",
+ "./models/Male_Adult_06.glb",
+ "./models/Male_Adult_09.glb",
+ "./models/Male_Adult_10.glb",
+ "./models/Male_Adult_11.glb",
  "./models/Male_Adult_12.glb",
+ "./models/Male_Adult_16.glb",
  "./models/Male_Adult_17.glb",
+ "./models/Male_Adult_20.glb",
  "./models/Security_Female_01.glb",
  "./models/Security_Male_01.glb",
  "./models/Shield.glb",

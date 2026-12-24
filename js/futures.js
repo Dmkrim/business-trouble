@@ -4,7 +4,7 @@ import * as St from './street.js';
 import { GLTFLoader } from '../lib/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../lib/libs/meshopt_decoder.module.js';
 
-const N = 10, COUNT = 100, CODE = { theft: 1, machine: 2, supplier: 3, storm: 4, goose: 5, parade: 5 }, TILE = ['sunrise', 'noon', 'sunset', 'night'];
+const N = 10, COUNT = 100, CODE = { theft: 1, machine: 2, supplier: 3, storm: 4, goose: 5, parade: 5, accident: 2, fire: 6, review: 7 }, TILE = ['sunrise', 'noon', 'sunset', 'night'];
 const S = new T.Scene(), cam = new T.PerspectiveCamera(50, 0.7, 0.1, 60); S.background = new T.Color(0x06121f);
 const U = { snap: { value: null }, tiles: { value: null }, go: { value: 0 }, play: { value: 0 }, show: { value: 0 }, t: { value: 0 }, spin: { value: 0 }, pick: { value: -1 }, pickK: { value: 0 }, screen: { value: new T.Vector3() }, wall: { value: new T.Vector4() } };
 const geo = new T.InstancedBufferGeometry(); { const p = new T.PlaneGeometry(1, 1, 1, 1); geo.index = p.index; geo.setAttribute('position', p.attributes.position); geo.setAttribute('uv', p.attributes.uv); geo.instanceCount = COUNT; }
@@ -32,7 +32,9 @@ const mat = new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide, toneMapped: 
     if ( code > 1.5 && code < 2.5 ) { float m = n( p * vec2( 4., 3. ) + vec2( s, -t * 1.6 ) ) * 0.7 + n( p * 9. + vec2( s, -t * 2.6 ) ) * 0.4; m *= smoothstep( 0.1, 0.5, p.y + 0.25 ); B = mix( B, vec3( 0.16, 0.15, 0.15 ), on * clamp( m * 1.25 - 0.2, 0., 0.9 ) ); B += vec3( 0.9, 0.35, 0.05 ) * on * smoothstep( 0.35, 0.0, length( p - vec2( 0.4, 0.25 ) ) ) * ( 0.35 + 0.25 * sin( t * 7. + s ) ); }
     if ( code > 2.5 && code < 3.5 ) { float g = dot( B, vec3( 0.33 ) ); B = mix( B, vec3( g ) * vec3( 0.85, 0.8, 0.72 ), on * 0.85 ); }
     if ( code > 3.5 && code < 4.5 ) { float g = dot( B, vec3( 0.33 ) ); vec2 r = vec2( p.x + p.y * 0.2, p.y ) * vec2( 26., 3.5 ); float c = floor( r.x ); r.y += t * 6. + h( vec2( c, s ) ) * 9.; float l = step( 0.6, h( vec2( c, floor( r.y ) ) ) ) * smoothstep( 0.5, 0.1, abs( fract( r.x ) - 0.5 ) ) * fract( r.y ); B = mix( B, mix( vec3( g ), B, 0.35 ) * vec3( 0.42, 0.5, 0.62 ) + l * 0.45, on ); }
-    if ( code > 4.5 ) { vec2 r = p * vec2( 7., 7. ); r.y += t * 1.5; float c = h( floor( r ) + s ); B = mix( B, vec3( h( vec2( c, 1. ) ), h( vec2( c, 2. ) ), h( vec2( c, 3. ) ) ), on * step( 0.72, c ) * step( length( fract( r ) - 0.5 ), 0.22 ) ); }
+    if ( code > 5.5 && code < 6.5 ) { float f = n( vec2( p.x * 5. + s, p.y * 4. - t * 2.2 ) ) * 0.65 + n( vec2( p.x * 11., p.y * 9. - t * 4. ) ) * 0.35; float q = smoothstep( 0.0, 0.5, f + 0.28 - p.y * 1.15 ); B = mix( B * 0.8, mix( vec3( 1.6, 0.25, 0.02 ), vec3( 2., 1.3, 0.35 ), q * f ), on * q ); }
+    if ( code > 6.5 ) { float g = dot( B, vec3( 0.33 ) ); B = mix( B, mix( vec3( g ), vec3( g * 1.7, g * 0.5, g * 0.5 ), 0.55 + 0.25 * sin( t * 3. + s ) ), on * 0.9 ); }
+    if ( code > 4.5 && code < 5.5 ) { vec2 r = p * vec2( 7., 7. ); r.y += t * 1.5; float c = h( floor( r ) + s ); B = mix( B, vec3( h( vec2( c, 1. ) ), h( vec2( c, 2. ) ), h( vec2( c, 3. ) ) ), on * step( 0.72, c ) * step( length( fract( r ) - 0.5 ), 0.22 ) ); }
     float shut = vState * show; float line = 0.6 + 0.4 * sin( p.y * 80. ); B = mix( B, mix( vec3( 0.26, 0.25, 0.25 ) * line, B, step( p.y, 1.0 - shut * 0.72 ) * 0.4 ), shut * 0.9 );
     vec3 rim = mix( vec3( 0.12, 0.95, 0.42 ), vec3( 1.0, 0.27, 0.10 ), vState ), glass = vec3( 0.45, 0.75, 1.0 ); rim = mix( glass, rim, show ); float e = min( min( p.x, 1. - p.x ), min( p.y, 1. - p.y ) ); B += rim * smoothstep( 0.30, 0.0, e ) * 0.30 * ( 0.4 + 0.6 * show ); B = mix( rim * ( 0.75 + 0.5 * p.y ), B, smoothstep( 0.045, 0.07, e ) );
     B += smoothstep( 0.03, 0.0, abs( p.x - p.y * 0.5 - fract( t * 0.16 + vc.z ) * 3.0 + 0.7 ) ) * 0.12; vec3 C = mix( A + rim * smoothstep( 0.05, 0.0, e ) * smoothstep( 0.0, 0.08, vGo ) * 0.8, B, smoothstep( 0.25, 0.7, vGo ) ); gl_FragColor = vec4( mix( C, C * 1.05, vPick * pickK ), 1.0 ); }` });

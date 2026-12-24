@@ -120,8 +120,13 @@ function tune(mat, u) {                                                // each p
   mat.onBeforeCompile = s => { s.uniforms.uSun = u; s.fragmentShader = 'uniform float uSun;\n' + s.fragmentShader.replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= uSun;')); };
   mat.customProgramCacheKey = () => 'sun';
 }
+const raw = {}, load = file => raw[file] ||= get('models/' + file + '.glb', 'buf').then(b => loader.parseAsync(b, ''));
+function copy(src) {                                                   // a second person with the same pictures, but with his own bones
+  const c = src.clone(), A = [], B = []; src.traverse(x => A.push(x)); c.traverse(x => B.push(x)); const m = new Map(A.map((x, i) => [x, B[i]]));
+  A.forEach((x, i) => { if (x.isMesh) B[i].material = x.material.clone(); if (x.isSkinnedMesh) { B[i].skeleton = new T.Skeleton(x.skeleton.bones.map(b => m.get(b)), x.skeleton.boneInverses); B[i].bindMatrix.copy(x.bindMatrix); B[i].bindMatrixInverse.copy(x.bindMatrixInverse); } if (x.morphTargetInfluences) B[i].morphTargetInfluences = x.morphTargetInfluences.slice(); }); return c;
+}
 async function actor(file, opt) {
-  const g = await loader.parseAsync(await get('models/' + file + '.glb', 'buf'), ''), o = g.scene, u = { value: 1 }, faces = [];
+  const g = await load(file), mv = opt.kind === 'person' ? await load('moves') : null, o = copy(g.scene), u = { value: 1 }, faces = [];
   const ani = Math.min(8, R.capabilities.getMaxAnisotropy());
   o.traverse(m => {
     if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; const q = m.material; tune(q, u);
@@ -133,7 +138,9 @@ async function actor(file, opt) {
     if (m.morphTargetDictionary) faces.push(m);
   });
   const h = new T.Group(); h.add(o); S.add(h);
-  const mx = new T.AnimationMixer(o), act = {}; for (const c of g.animations) { c.name = c.name.split('.')[0]; const a = mx.clipAction(c); a.play(); a.setEffectiveWeight(0); act[c.name] = a; a.time = Math.random() * c.duration; }
+  const mx = new T.AnimationMixer(o), act = {}; const clips = g.animations.slice(); if (mv) { let hip, from; o.traverse(b => { if (/Pelvis/.test(b.name)) hip = b; }); mv.scene.traverse(b => { if (/Pelvis/.test(b.name)) from = b; });
+    for (const c of mv.animations) { const k = c.clone(); for (const t of k.tracks) if (/Pelvis.position/.test(t.name)) { t.values = t.values.slice(); for (let i = 0; i < t.values.length; i++) t.values[i] = hip.position.getComponent(i % 3) + (t.values[i] - from.position.getComponent(i % 3)); } clips.push(k); } }
+  for (const c of clips) { c.name = c.name.split('.')[0]; const a = mx.clipAction(c); a.setEffectiveWeight(0); act[c.name] = a; a.time = Math.random() * c.duration; }
   const bone = n => { let r; o.traverse(b => { if (b.isBone && b.name.replace(/[\s_]/g, '') === n) r = b; }); return r; };
   const A = { file, h, o, u, mx, act, faces, w: {}, ang: 0, blink: 1 + Math.random() * 3, look: 0, lookTo: 0, ...opt }; A.rest = act.idle ? 'idle' : Object.keys(act).find(n => !/walk|run/.test(n)) || 'walk';
   A.feet = opt.kind === 'person' ? ['L', 'R'].map(s => ({ thigh: bone(`Bip01${s}Thigh`), calf: bone(`Bip01${s}Calf`), foot: bone(`Bip01${s}Foot`), toe: bone(`Bip01${s}Toe0`), spot: makeSpot(0.24, 0.42), rest: 0.105 }))
@@ -142,7 +149,8 @@ async function actor(file, opt) {
     (act[A.rest] || act.walk).setEffectiveWeight(1); mx.update(0); h.updateMatrixWorld(true);
     for (const f of A.feet) { f.foot.getWorldPosition(Vc); f.toe.getWorldPosition(Vb); Vt.subVectors(Vb, Vc).setY(0).normalize(); f.heel = f.foot.worldToLocal(new T.Vector3(Vc.x - Vt.x * 0.06, 0, Vc.z - Vt.z * 0.06)); f.tip = f.toe.worldToLocal(new T.Vector3(Vb.x + Vt.x * 0.06, 0, Vb.z + Vt.z * 0.06)); }
   } else if (opt.kind === 'dog') { act.idle.setEffectiveWeight(1); mx.update(0); h.updateMatrixWorld(true); for (const f of A.feet) { f.foot.getWorldPosition(Vc); f.rest = Vc.y; } }
-  A.tail = opt.kind === 'cat' ? bone('Tail1') : null; A.neck = bone('Bip01Neck'); A.head = bone('Bip01Head'); A.touch = [A.neck, A.head, A.tail, ...(opt.kind === 'person' ? A.feet.flatMap(f => [f.thigh, f.calf, f.foot]) : [])].filter(Boolean).map(b => ({ bone: b, clean: b.quaternion.clone() })); A.under = makeSpot(...(opt.kind === 'person' ? [0.85, 0.95] : opt.kind === 'dog' ? [0.5, 1.25] : [0.26, 0.5]));
+  A.tail = opt.kind === 'cat' ? bone('Tail1') : null; A.neck = bone('Bip01Neck'); A.head = bone('Bip01Head'); if (opt.kind === 'person') { A.arms = ['L', 'R'].map(q => ({ s: q === 'L' ? 1 : -1, u: bone(`Bip01${q}UpperArm`), f: bone(`Bip01${q}Forearm`), h: bone(`Bip01${q}Hand`) })); A.spine = bone('Bip01Spine1'); } if (file === 'Goose') A.wings = ['L', 'R'].map(q => ({ s: q === 'L' ? 1 : -1, u: bone(`goose${q}UpperArm`), f: bone(`goose${q}Forearm`) }));
+  A.touch = [A.neck, A.head, A.tail, A.spine, ...(A.arms || []).flatMap(a => [a.u, a.f]), ...(A.wings || []).flatMap(a => [a.u, a.f]), ...(opt.kind === 'person' ? A.feet.flatMap(f => [f.thigh, f.calf, f.foot]) : [])].filter(Boolean).map(b => ({ bone: b, clean: b.quaternion.clone() })); A.under = makeSpot(...(opt.kind === 'person' ? [0.85, 0.95] : opt.kind === 'dog' ? [0.5, 1.25] : [0.26, 0.5]));
   h.visible = false; actors.push(A); return A;
 }
 const Q = new T.Quaternion(), QA = new T.Quaternion(), QB = new T.Quaternion(), Va = new T.Vector3(), Vb = new T.Vector3(), Vc = new T.Vector3(), Vt = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
@@ -155,6 +163,23 @@ function plantLeg(f, dy) {                                             // bends 
   f.foot.getWorldPosition(Vc); rotateWorld(f.thigh, new T.Quaternion().setFromUnitVectors(Vc.sub(Va).normalize(), Vt.sub(Va).normalize()));
   f.foot.parent.getWorldQuaternion(QA); f.foot.quaternion.copy(QA.invert().multiply(keep)); f.foot.updateWorldMatrix(false, true);
 }
+// arms, back and wings that act on top of the walking clip: push, lift, carry, hammer, flap
+const Fd = new T.Vector3(), Sd = new T.Vector3(), Dd = new T.Vector3(), Qi = new T.Quaternion();
+function aim(b, tip, d, k) { if (k < 0.01) return; b.getWorldPosition(Va); tip.getWorldPosition(Vb); Vb.sub(Va).normalize(); rotateWorld(b, Q.setFromUnitVectors(Vb, Vt.copy(d).normalize()).slerp(Qi, 1 - k)); }
+function pose(A, p, dt) {
+  const P = A.pose; if (!P || !(A.arms || A.wings)) return; A.h.updateMatrixWorld(true); Fd.set(Math.sin(A.ang), 0, Math.cos(A.ang)); Sd.set(Fd.z, 0, -Fd.x); const t = clock;
+  if (A.wings) { const k = glide(P, 'flapK', P.flap || 0, 14, dt), w = Math.sin(t * 30) * 0.9 + 0.35; if (k > 0.01) for (const a of A.wings) { rotateWorld(a.u, Q.setFromAxisAngle(Fd, -a.s * (0.9 + w) * k)); rotateWorld(a.f, Q.setFromAxisAngle(Fd, -a.s * w * 0.5 * k)); } return; }
+  const push = P.push || 0, wind = P.wind || 0, up = glide(P, 'upK', P.up || 0, 16, dt), carry = glide(P, 'carryK', P.carry || 0, 12, dt), work = glide(P, 'workK', P.work || 0, 12, dt), serve = glide(P, 'serveK', P.serve || 0, 14, dt);
+  const lean = push * 0.42 - wind * 0.16 + carry * 0.1; if (Math.abs(lean) > 0.01) rotateWorld(A.spine, Q.setFromAxisAngle(Sd, lean));
+  for (const a of A.arms) { const s = a.s;
+    if (up > 0.01) { const q = Math.sin(t * 17 + s * 1.3); aim(a.u, a.f, Dd.set(0, 0.75 + 0.35 * q, 0).addScaledVector(Sd, s * 0.8).addScaledVector(Fd, 0.25 * q), up); aim(a.f, a.h, Dd.set(0, 1, 0).addScaledVector(Sd, s * 0.45 * Math.sin(t * 21 + s)), up); }
+    if (carry > 0.01) { aim(a.u, a.f, Dd.set(0, -0.72, 0).addScaledVector(Fd, 0.62).addScaledVector(Sd, s * 0.12), carry); aim(a.f, a.h, Dd.set(0, 0.1, 0).addScaledVector(Fd, 1).addScaledVector(Sd, -s * 0.42), carry); }
+    if (serve > 0.01 && s < 0) { aim(a.u, a.f, Dd.set(0, -0.5, 0).addScaledVector(Fd, 0.7), serve); aim(a.f, a.h, Dd.set(0, 0.25, 0).addScaledVector(Fd, 1), serve); }
+    if (work > 0.01) { const q = s < 0 ? Math.sin(t * 15) : 0.1; aim(a.u, a.f, Dd.set(0, -0.35 + 0.75 * q * (s < 0), 0).addScaledVector(Fd, 0.9).addScaledVector(Sd, s * 0.12), work); aim(a.f, a.h, Dd.set(0, 0.15 + 0.8 * q * (s < 0), 0).addScaledVector(Fd, 1).addScaledVector(Sd, -s * 0.2), work); }
+    if (wind > 0.01) { aim(a.u, a.f, Dd.set(0, -0.75, 0).addScaledVector(Fd, -0.55).addScaledVector(Sd, s * 0.25), wind); aim(a.f, a.h, Dd.set(0, 0.35, 0).addScaledVector(Fd, 1), wind); }
+    if (push > 0.01) { aim(a.u, a.f, Dd.set(0, 0.06, 0).addScaledVector(Fd, 1).addScaledVector(Sd, s * 0.05), push); aim(a.f, a.h, Dd.set(0, 0.10, 0).addScaledVector(Fd, 1).addScaledVector(Sd, -s * 0.04), push); }
+  }
+}
 const angleTo = (a, b) => { const d = (b - a) % (Math.PI * 2); return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d; };
 function glide(o, key, target, speed, dt, max = 1e9) {                  // moves a value to its target softly, without a sudden start or stop
   if (o[key] == null) { o[key] = target; o[key + 'V'] = 0; return target; } if (!dt) return o[key]; o[key + 'V'] ??= 0;
@@ -163,19 +188,26 @@ function glide(o, key, target, speed, dt, max = 1e9) {                  // moves
 }
 let clock = 8; export const time = () => clock;
 const OFF = { hidden: true, x: 60, y: -2, v: 0, dir: [1, 0], clip: 'idle' };
-function place(A) { return !A.mode ? OFF : A.mode === 'plan' ? at(A.plan, clock + A.start) : at(A.script, clock - A.t0); }
+const RUN = { run: 2.85, run_m: 2.88, run_f: 2.77, run_x: 3.5, run_y: 2.24, run_z: 5.84 };
+function place(A) { return !A.mode ? OFF : A.mode === 'free' ? A.f : A.mode === 'plan' ? at(A.plan, clock + A.start) : at(A.script, clock - A.t0); }
 function update(A, dt) {
   A.dt = dt; const p = place(A), show = !p.hidden && p.x < 43 && p.x > -4.6; A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
   const target = Math.atan2(p.dir[0], -p.dir[1]);
   if (!A.shown) { A.ang = target; A.angV = 0; A.px = p.x; A.py = p.y; for (const k of ['w', 'feel', 'gap', 'goal']) A[k] = k === 'w' ? {} : null; }
-  A.goal = A.ang + angleTo(A.ang, target); glide(A, 'ang', A.goal, p.v > 0.05 ? 9 : 6.5, dt, 3.4); const turning = p.v < 0.05 ? Math.min(1, Math.abs(A.angV) / 1.2) : 0;
-  const real = A.kind === 'dog' && A.shown && dt > 0 ? Math.min(3.4, Math.hypot(p.x - A.px, p.y - A.py) / dt) : p.v; if (A.kind === 'dog') { if (!A.shown) A.v = null; glide(A, 'v', real, 14, dt); } else A.v = real; A.px = p.x; A.py = p.y; A.shown = true;
+  A.goal = A.ang + angleTo(A.ang, target); glide(A, 'ang', A.goal, p.turn || (p.v > 0.05 ? 9 : 6.5), dt, p.turn ? 14 : 3.4); const turning = p.v < 0.05 ? Math.min(1, Math.abs(A.angV) / 1.2) : 0;
+  const real = A.kind === 'dog' && A.shown && dt > 0 ? Math.min(A.mode === 'free' ? 9 : 3.4, Math.hypot(p.x - A.px, p.y - A.py) / dt) * (p.air ? 0 : 1) : p.v; if (A.kind === 'dog') { if (!A.shown) A.v = null; glide(A, 'v', real, p.air ? 40 : 14, dt); } else A.v = real; A.px = p.x; A.py = p.y; A.shown = true;
   // walking clip runs exactly as fast as the ground passes, so shoes do not slide
-  const walk = Math.max(Math.min(1, Math.max(0, A.v) / (Math.min(A.speed, 1) * 0.6)), turning * 0.6), rest = p.clip !== 'walk' && A.act[p.clip] ? p.clip : A.rest, gait = A.run && A.act.run ? 'run' : 'walk';
-  for (const n in A.act) { const w = n === gait ? walk : n === rest ? 1 - walk : 0; glide(A.w, n, w, n === 'walk' ? 13 : 9, dt); }
-  let sum = 0; for (const n in A.act) sum += Math.max(0, A.w[n]); for (const n in A.act) A.act[n].setEffectiveWeight(Math.max(0, A.w[n]) / (sum || 1));
-  if (A.act.walk) A.act.walk.setEffectiveTimeScale(Math.max(0.35 + 0.5 * turning, A.v / A.speed)); if (A.act.run) A.act.run.setEffectiveTimeScale(Math.max(0.5, A.v / 2.85)); for (const b of A.touch) b.bone.quaternion.copy(b.clean); A.mx.update(dt); for (const b of A.touch) b.clean.copy(b.bone.quaternion);
-  const gy = stepGround(p.x, p.y); v3(p.x, p.y, gy, A.h.position); A.h.rotation.y = A.ang;
+  const walk = Math.max(Math.min(1, Math.max(0, A.v) / (Math.min(A.speed, 1) * 0.6)), turning * 0.6), rest = p.clip !== 'walk' && A.act[p.clip] ? p.clip : A.rest, gait = A.run && A.act[A.run === true ? 'run' : A.run] ? A.run === true ? 'run' : A.run : 'walk', rv = A.kind === 'dog' ? 5.6 : RUN[gait] || 2.85;
+  for (const n in A.act) { const w = n === gait ? walk : n === rest ? 1 - walk : 0; glide(A.w, n, w, p.air ? 40 : n === 'walk' ? 13 : p.air ? 40 : p.turn ? 16 : 9, dt); }
+  let sum = 0; for (const n in A.act) sum += Math.max(0, A.w[n]); for (const n in A.act) { const q = A.act[n], w = Math.max(0, A.w[n]) / (sum || 1); if (w > 0.002) { if (!q.isRunning()) q.play(); q.setEffectiveWeight(w); } else if (q.isRunning()) { const t = q.time; q.stop(); q.time = t; } }
+  if (A.act.walk) A.act.walk.setEffectiveTimeScale(Math.max(0.35 + 0.5 * turning, A.v / A.speed)); if (gait !== 'walk') A.act[gait].setEffectiveTimeScale(p.kick || Math.max(0.5, A.v / rv)); for (const b of A.touch) b.bone.quaternion.copy(b.clean); A.mx.update(dt); for (const b of A.touch) b.clean.copy(b.bone.quaternion);
+  const gy = stepGround(p.x, p.y); v3(p.x, p.y, gy, A.h.position); A.h.rotation.set(0, A.ang, 0);
+  if (A.big) A.h.scale.setScalar(A.big);
+  pose(A, p, dt);
+  if (p.z > 0.01 || p.tilt) {                                           // in the air: turn around the middle of the body
+    const mid = (A.kind === 'person' ? 0.92 : 0.36) * (A.big || 1), low = A.kind === 'person' ? Math.abs(Math.sin(p.tilt || 0)) * 0.72 : 0; A.h.rotation.set(p.tilt || 0, A.ang, 0, 'YXZ'); Va.set(0, mid, 0).applyEuler(A.h.rotation); A.h.position.set(p.x - Va.x, gy + (p.z || 0) + mid - Va.y - low * (A.big || 1), -p.y - Va.z);
+    for (const f of A.feet) f.spot.visible = false; A.under.position.set(p.x, gy + 0.004, -p.y); A.under.material.opacity = blobK * Math.max(0.12, 0.7 - 0.35 * (p.z || 0)); A.u.value = sunAt(now, p.x, p.y, 1); A.gap = null; return;
+  }
   if (A.tail && A.w.sit > 0.01) { A.o.updateWorldMatrix(true, true); rotateWorld(A.tail, Q.setFromAxisAngle(Va.set(Math.cos(A.ang), 0, -Math.sin(A.ang)), 0.66 * A.w.sit)); }
   // head turns, blinking, a small smile
   if (A.neck && walk < 2) {
@@ -216,7 +248,12 @@ export function walk(A, pts, { face = [-0.6, -0.8], clip = 'idle', speed, run = 
   if (pts.length < 2) return 0; A.mode = 'script'; A.run = run; A.t0 = clock; const v = speed || (run ? 2.85 : A.kind === 'dog' ? 1.6 : A.speed);
   A.script = plan({ speed: v, once: 1, legs: [{ go: pts, stop: gone ? 0.01 : 1e6, face: gone ? null : face, clip, soft: here && !moving }] }); return A.script.legs[0].dur;
 }
-export const free = A => { if (A) { A.mode = null; A.shown = false; } };
+export const free = A => { if (A) { A.mode = null; A.shown = false; A.pose = null; A.big = 0; A.h.scale.setScalar(1); A.look = 0; } };
+// free movement for the action: action.js writes the place, the speed and the direction into A.f
+export function hold(A, x, y, dir = [0, -1]) { A.mode = 'free'; A.f = { x, y, z: 0, tilt: 0, v: 0, dir, clip: 'idle', turn: 16 }; A.pose = { push: 0, wind: 0, up: 0, carry: 0, work: 0, serve: 0, flap: 0 }; A.run = false; return A; }
+const spare = {}; export async function spawn(file) { const L_ = spare[file] ||= []; let A = L_.find(a => !a.mode && !a.busy); if (!A) { A = await actor(file, { kind: file === 'Goose' ? 'cat' : 'person', speed: SPEED[file] }); A.name = file; if (L_.length && file !== 'Goose') { const c = [[0.72, 0.82, 1.1], [1.12, 0.82, 0.7], [0.75, 1.0, 0.72], [1.1, 1.02, 0.7]][(L_.length - 1) % 4]; A.o.traverse(m => { if (m.isMesh && /body/i.test(m.material.name)) m.material.color.setRGB(...c); }); } L_.push(A); } A.busy = true; return A; }
+export function release(A) { A.busy = false; free(A); }
+export const slowSun = () => sun.color.r;
 export function crowd(on) { for (const f of ['Male_Adult_03', 'Business_Female_02']) call(f).then(A => { if (on) { A.mode = 'plan'; A.plan ||= plan(PEOPLE[f]); A.start = START[f] || 0; } else free(A); }); call('Cat').then(A => { A.mode = on ? 'plan' : null; A.plan ||= plan(CAT); A.start = 3; }); }
 
 // ---------------------------------------------------------------- vans and things that stand on the street
@@ -255,6 +292,21 @@ export async function showCard(id, place, on) {
   if (on && !p.h.visible) p.pop = 0.001; p.h.visible = on;
 }
 export function clearCards() { for (const k in props) { props[k].h.visible = false; if (props[k].glow) props[k].glow.visible = false; if (props[k].led) props[k].led.visible = false; } lamps.forEach((l, i) => { l.extra = 0; v3(...lampSpots[i].slice(0, 3), l.position); }); shutters(0); for (const f of ['Security_Female_01', 'Security_Male_01', 'Construction_Female_01']) cast[f]?.then(free); vans.van2?.then(V => V.mode = null); vans.van?.then(V => V.mode = null); }
+// sacks, boxes and coins that lie on the street during the action
+const loose = { sack: [], boxes: [], croissant: [], coin: [] }; let sackGeo, coinGeo;
+export async function item(kind) {
+  let p = loose[kind].find(q => !q.on); if (!p) { const h = new T.Group(), u = { value: 1 }; let base = 1;
+    if (kind === 'sack') { sackGeo ||= new T.LatheGeometry([[0, 0], [0.17, 0.01], [0.235, 0.09], [0.245, 0.2], [0.2, 0.32], [0.1, 0.4], [0.065, 0.43], [0.09, 0.49], [0.125, 0.53], [0, 0.5]].map(q => new T.Vector2(...q)), 18); const m = new T.Mesh(sackGeo, new T.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 0.95 })), b = new T.Mesh(new T.TorusGeometry(0.075, 0.018, 8, 16).rotateX(Math.PI / 2).translate(0, 0.43, 0), new T.MeshStandardMaterial({ color: 0xc8a13a, roughness: 0.6 })); for (const x of [m, b]) { x.castShadow = true; tune(x.material, u); h.add(x); } }
+    else if (kind === 'coin') { coinGeo ||= new T.CylinderGeometry(0.12, 0.12, 0.028, 20).rotateX(Math.PI / 2); const m = new T.Mesh(coinGeo, new T.MeshStandardMaterial({ color: 0xffb52e, roughness: 0.32, emissive: 0x7a4300, emissiveIntensity: 0.9 })); m.castShadow = true; tune(m.material, u); m.material.metalness = 0.35; h.add(m); }
+    else { const g = await load(kind); const o = g.scene.clone(); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.castShadow = true; tune(m.material, u); } }); base = kind === 'boxes' ? 0.62 : 2.1; h.add(o); }
+    S.add(h); p = { kind, h, u, base, under: makeSpot(kind === 'coin' ? 0.3 : 0.7, kind === 'coin' ? 0.3 : 0.7) }; loose[kind].push(p); } p.on = true; p.x = p.y = 0; p.z = 0; p.ry = 0; p.rx = 0; p.k = 1; return p;
+}
+export const drop = p => { p.on = false; p.h.visible = p.under.visible = false; };
+function items() { for (const k in loose) for (const p of loose[k]) { p.h.visible = p.under.visible = p.on; if (!p.on) continue; const g = ground(p.x, p.y); v3(p.x, p.y, g + p.z, p.h.position); p.h.rotation.set(p.rx, p.ry, 0, 'YXZ'); p.h.scale.setScalar(p.base * p.k); p.under.position.set(p.x, g + 0.004, -p.y); p.under.material.opacity = blobK * Math.max(0.1, 0.8 - p.z * 0.5); p.u.value = sunAt(now, p.x, p.y, 1); } }
+export const equipment = (id, place) => props[id + '-' + place];
+export function dust(x, y, n = 6, k = 1) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; smoke.add({ x: x + Math.cos(a) * 0.15, y: y + Math.sin(a) * 0.15, z: 0.12, vx: Math.cos(a) * 1.1 * k, vy: Math.sin(a) * 0.9 * k, vz: 0.35, g: 0.3, life: 0.5 + Math.random() * 0.3, s0: 0.25 * k, s1: 0.8 * k, c: [0.5, 0.45, 0.38], a: 0.4 }); } }
+export function feathers(x, y) { for (let i = 0; i < 12; i++) { const a = Math.random() * 6.28; smoke.add({ x, y, z: 0.5, vx: Math.cos(a) * 1.3, vy: Math.sin(a) * 1.1, vz: 1.2 + Math.random(), g: 2.2, life: 1.1, s0: 0.1, s1: 0.07, c: [0.95, 0.95, 0.92], a: 1 }); } }
+export function ring(x, y, n = 44) { for (let i = 0; i < n; i++) { const a = i / n * 6.28; sparks.add({ x, y, z: 0.25, vx: Math.cos(a) * 7, vy: Math.sin(a) * 7, vz: 0.4, g: 0.6, life: 0.65, s0: 0.42, s1: 0.1, c: [1, 0.7, 0.2] }); } }
 // roller shutters in front of the shop windows
 const shut = { v: 0, to: 0, m: [] }; export function shutters(to) {
   if (!shut.m.length) { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'); for (let i = 0; i < 32; i++) { const g = x.createLinearGradient(0, i * 8, 0, i * 8 + 8); g.addColorStop(0, '#6d7378'); g.addColorStop(0.35, '#a9afb3'); g.addColorStop(0.8, '#8b9196'); g.addColorStop(1, '#3f4448'); x.fillStyle = g; x.fillRect(0, i * 8, 64, 8); } for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(60,45,30,${Math.random() * 0.12})`; x.fillRect(Math.random() * 64, Math.random() * 256, 1 + Math.random() * 3, 4 + Math.random() * 22); }
@@ -278,15 +330,18 @@ export const storm = v => { stormTo = v; }; export const lightning = () => { fla
 
 // ---------------------------------------------------------------- which part of the picture is on the screen
 const AR = 0.75; export const view = { cx: 0.44, cy: 0.5, z: 1, tx: 0.44, ty: 0.5, tz: 1, a: 0.6 }; let quality = Math.min(2, globalThis.devicePixelRatio || 1), canvas; export const speed = { fps: 60, low: 999 };
-export function look(name, now_) { Object.assign(view, { street: { tx: 0.44, ty: 0.5, tz: 1 }, shop: { tx: 0.40, ty: 0.40, tz: 1.45 }, plan: { tx: 0.46, ty: 0.39, tz: 1.08 }, right: { tx: 0.62, ty: 0.42, tz: 1.5 }, left: { tx: 0.2, ty: 0.36, tz: 1.5 } }[name]); if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = view.tz; } }
+export function look(name, now_) { Object.assign(view, { street: { tx: 0.44, ty: 0.5, tz: 1 }, shop: { tx: 0.40, ty: 0.40, tz: 1.45 }, action: { tx: 0.50, ty: 0.30, tz: 1.12 }, plan: { tx: 0.46, ty: 0.39, tz: 1.08 }, right: { tx: 0.62, ty: 0.42, tz: 1.5 }, left: { tx: 0.2, ty: 0.36, tz: 1.5 } }[name]); if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = view.tz; } }
 export function follow(A) { view.follow = A; }
 export function resize() { if (!canvas) return; const r = canvas.parentElement.getBoundingClientRect(); if (!r.width || !r.height) return; view.a = r.width / r.height; R.setPixelRatio(Math.min(devicePixelRatio, quality)); R.setSize(r.width, r.height, false); view.w_ = r.width; view.h_ = r.height; smoke && (smoke.p.material.uniforms.h.value = sparks.p.material.uniforms.h.value = r.height * R.getPixelRatio() * 1.1); }
 const V2 = new T.Vector3();
 function rectFor(cx, cy, z, a) { const w = Math.min(1, a / AR) / z, h = Math.min(1, AR / a) / z; cx = T.MathUtils.clamp(cx, w / 2, 1 - w / 2); cy = T.MathUtils.clamp(cy, h / 2, 1 - h / 2); return [cx - w / 2, cy - h / 2, w, h]; }
 function useRect([x, y, w, h]) { bgU.rect.value.set(x, y, w, h); cam.setViewOffset(1440, 1920, x * 1440, (1 - y - h) * 1920, w * 1440, h * 1920); view.r = [x, y, w, h]; }
-function camera(dt) { if (view.follow?.h?.visible) { V2.copy(view.follow.h.position); V2.y += 0.9; V2.project(base); view.tx = V2.x / 2 + 0.5; view.ty = V2.y / 2 + 0.5; } const k = dt ? 1 - Math.exp(-dt * 3.2) : 1; for (const [a, b] of [['z', 'tz'], ['cx', 'tx'], ['cy', 'ty']]) view[a] = lerp(view[a], view[b], k); useRect(rectFor(view.cx, view.cy, view.z, view.a)); }
+function camera(dt) { if (view.follow?.h?.visible) { V2.copy(view.follow.h.position); V2.y += 0.9; V2.project(base); view.tx = V2.x / 2 + 0.5; view.ty = V2.y / 2 + 0.5; } const k = dt ? 1 - Math.exp(-dt * 3.2) : 1; for (const [a, b] of [['z', 'tz'], ['cx', 'tx'], ['cy', 'ty']]) view[a] = lerp(view[a], view[b], k); view.shake = Math.max(0, (view.shake || 0) - (dt || 0) * 2.6); const q = view.shake ** 2 * 0.016; useRect(rectFor(view.cx + q * Math.sin(run * 61), view.cy + q * Math.sin(run * 53 + 1), view.z, view.a)); }
 export function toScreen(x, y, z) { v3(x, y, z, V2).project(cam); return [(V2.x / 2 + 0.5) * view.w_, (0.5 - V2.y / 2) * view.h_]; }
 
+export function onPicture(x, y) { v3(x, y, 0.9, V2).project(base); return [V2.x / 2 + 0.5, V2.y / 2 + 0.5]; }
+export function toGround(px, py) { const a = new T.Vector3(px / view.w_ * 2 - 1, 1 - py / view.h_ * 2, 0.5).unproject(cam).sub(cam.position), k = (0.1 - cam.position.y) / Math.min(-0.02, a.y); return [cam.position.x + a.x * k, -(cam.position.z + a.z * k)]; }
+export const shake = v => { view.shake = Math.max(view.shake || 0, v); };
 // ---------------------------------------------------------------- day, night and the clock
 const pics = {}; export const lightNow = () => now;
 export function setLight(n, quick) { if (n === now && !quick) return; from = quick ? n : mixT < 0.5 ? from : now; now = n; mixT = quick ? 1 : 0; useLight(); }
@@ -297,6 +352,7 @@ export function step(dt) {
   if (mixT < 1) mixT = Math.min(1, mixT + dt / 3); const k = mixT * mixT * (3 - 2 * mixT); bgU.k.value = k; shadowMat.uniforms.k.value = k; applyLight(k);
   const lum = 0.35 + 0.65 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.6); for (const m of shiny) m.envMapIntensity = lum;
   for (const A of actors) update(A, dt); for (const V of things) updateVan(V, dt); leaves(dt, run);
+  items();
   for (const key in props) { const p = props[key]; if (!p.h.visible) continue; if (p.pop < 1) { p.pop = Math.min(1, p.pop + dt * 2.6); const q = p.pop, b = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2; p.base ??= p.h.scale.x; p.h.scale.setScalar(p.base * Math.max(0.02, b)); } if (p.turn) p.h.rotation.y = 0.15 + Math.sin(run * 0.8) * p.turn; if (p.led?.visible) p.led.material.opacity = run % 1.6 < 0.8 ? 0.9 : 0.25; const q = p.h.position; p.u.value = sunAt(now, q.x, -q.z, 1); }
   shut.v += Math.sign(shut.to - shut.v) * Math.min(Math.abs(shut.to - shut.v), dt * 0.7); for (const m of shut.m) { m.visible = shut.v > 0.01; m.scale.y = Math.max(0.01, 2.0 * shut.v); m.material.map.repeat.y = shut.v; m.material.map.offset.y = 0; m.u.value = sunAt(now, m.position.x, -0.5, 1); }
   if (fx.smoke > 0.01 && Math.random() < dt * 34 * fx.smoke) smoke.add({ x: 4.6 + Math.random() * 1.6, y: -0.35, z: 1.9 + Math.random() * 0.5, vx: -0.25 + Math.random() * 0.6, vy: -0.28, vz: 0.42 + Math.random() * 0.3, life: 2.6 + Math.random(), s0: 0.35, s1: 1.9, c: [0.34, 0.33, 0.33].map(v => v * (0.6 + 0.7 * lum)), a: 0.42 * Math.min(1, fx.smoke) });
@@ -311,7 +367,7 @@ export function drawTile(rt, light, rect, dark = 0) {
 
 // ---------------------------------------------------------------- start and change of place
 export async function open(canvas_, progress) {
-  canvas = canvas_; R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.CustomToneMapping; R.autoClear = false; sun.shadow.mapSize.setScalar(2048); smoke = new Puff(70, false); sparks = new Puff(120, true); smoke.p.renderOrder = 20; sparks.p.renderOrder = 21; addEventListener('resize', resize);
+  canvas = canvas_; R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.CustomToneMapping; R.autoClear = false; sun.shadow.mapSize.setScalar(2048); smoke = new Puff(110, false); sparks = new Puff(200, true); smoke.p.renderOrder = 20; sparks.p.renderOrder = 21; addEventListener('resize', resize);
 }
 const streets = {}; export let shopNow = null;
 export async function loadStreet(id, bytes) {

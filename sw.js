@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v02-2', FAR = /\/streets\/(flowers|barber|garage)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
+const NAME = 'business-trouble-v02-3', FAR = /\/streets\/(flowers|barber|garage)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
 const FILES = [
  "./",
  "./icons/coin.webp",
@@ -85,6 +85,7 @@ const FILES = [
  "./js/street.js",
  "./js/strip.js",
  "./js/texts.js",
+ "./js/turn.js",
  "./js/walks.js",
  "./lib/libs/meshopt_decoder.module.js",
  "./lib/loaders/GLTFLoader.js",

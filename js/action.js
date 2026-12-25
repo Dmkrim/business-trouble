@@ -1,5 +1,6 @@
 // The live day. The player runs with the owner, pushes trouble away, sends Shield, repairs, collects and serves customers.
 // Nobody gets hurt: everybody who is pushed gets up again and runs home.
+import * as Turn from './turn.js';
 import * as St from './street.js';
 import * as Snd from './sound.js';
 const $ = id => document.getElementById(id), R = Math.random, D2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), cl = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -112,7 +113,7 @@ function mug(s, e) { s.mugs = (s.mugs || 0) + 1; const v = s.van, d = v.d; e.bag
 async function blown(x) { const s = S, i = await St.item(R() < 0.5 || s.L.shop === 'barber' || s.L.shop === 'garage' ? 'boxes' : 'croissant'); if (S !== s) return St.drop(i); const g = GOODS[Math.floor(R() * 4)]; s.loot.push({ i, x: g[0], y: g[1], z: 0.8, vx: 1.1 + R() * 1.1, vy: -1.2 - R(), vz: 3, t: 0, spin: 4, wind: 1, limit: 9, ...x }); if (R() < 0.4) { St.lightning(); Snd.play('thunder'); } }
 
 // ---------------------------------------------------------------- fingers
-let held = false; const place = e => { const r = S.view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+let held = false; const place = e => { const r = Turn.rect(S.view), [x, y] = Turn.local(e.clientX, e.clientY); return [x - r.left, y - r.top]; };
 function down(e) { if (!S) return; if (S.placing) { const [x, y] = St.toGround(...place(e)), gx = cl(x, 0.4, EAST); setMode('stay', [gx, cl(y, -6.8, front(gx) - 0.35)]); Snd.play('place'); Snd.buzz(20); S.touched = true; return; } held = true; S.view.setPointerCapture?.(e.pointerId); const [px, py] = place(e); let b = null, bd = 46; for (const q of S.en) if (live(q)) for (const z of [0.4, 1.2]) { const [x, y] = St.toScreen(q.x, q.y, z), d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; b = q; } } if (b && S.dog && S.dog.cd <= 0 && b.st !== 'fly') sic(b); aimAt(px, py); if (S.ow.work) { S.ow.work.prog += 0.22; if (S.ow.work.kind === 'fire') { Snd.play('spray'); St.foam(S.ow.x, S.ow.y, S.ow.work.x, S.ow.work.y); } else { Snd.play('clank'); St.burst(S.ow.work.x, S.ow.work.y, 1, 'gold', 5); } } S.touched = true; }
 function move(e) { if (S && held) aimAt(...place(e)); }
 function up() { held = false; if (S) S.ow.hold = false; }

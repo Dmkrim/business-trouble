@@ -27,7 +27,7 @@ export const CARDS = {
   alarm:    { name: 'Fire alarm', kind: 'Reduce', cost: 45, places: ['inside'], vs: { fire: { damage: 0.4 } } },
   sprinkler:{ name: 'Sprinkler', kind: 'Reduce', cost: 170, places: ['inside'], vs: { fire: { damage: 0.1 } } },
   tidy:     { name: 'Clean workshop', kind: 'Reduce', cost: 60, places: ['inside'], vs: { accident: { chance: 0.3 }, fire: { chance: 0.6 } } },
-  crumbs:   { name: 'Trail of crumbs', kind: 'Reduce', cost: 15, places: ['left', 'right'], vs: { goose: { chance: 0.15, far: 0.9 } } }
+  crumbs:   { name: 'Cat food', kind: 'Reduce', cost: 15, places: ['left', 'right'], vs: { goose: { chance: 0.15, far: 0.9 } } }
 };
 
 // Two free helpers. They work only where they stand.

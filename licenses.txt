@@ -1,6 +1,6 @@
 BUSINESS TROUBLE DEFENSE GAME. Licenses
 
-1. People, dog and goose: Microsoft Rocketbox Avatar Library
+1. People and dog: Microsoft Rocketbox Avatar Library
 https://github.com/microsoft/Microsoft-Rocketbox
 
 MIT License

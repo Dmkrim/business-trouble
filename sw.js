@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v02-1', FAR = /\/streets\/(flowers|barber|garage)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
+const NAME = 'business-trouble-v02-2', FAR = /\/streets\/(flowers|barber|garage)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
 const FILES = [
  "./",
  "./icons/coin.webp",
@@ -13,6 +13,7 @@ const FILES = [
  "./icons3d/back.webp",
  "./icons3d/camera.webp",
  "./icons3d/case.webp",
+ "./icons3d/cat.webp",
  "./icons3d/check.webp",
  "./icons3d/closed.webp",
  "./icons3d/contract.webp",
@@ -21,8 +22,8 @@ const FILES = [
  "./icons3d/dog.webp",
  "./icons3d/fast.webp",
  "./icons3d/fire.webp",
+ "./icons3d/follow.webp",
  "./icons3d/futures.webp",
- "./icons3d/goose.webp",
  "./icons3d/guard.webp",
  "./icons3d/hand.webp",
  "./icons3d/heart.webp",
@@ -44,6 +45,7 @@ const FILES = [
  "./icons3d/owner3.webp",
  "./icons3d/owner4.webp",
  "./icons3d/parade.webp",
+ "./icons3d/patrol.webp",
  "./icons3d/pause.webp",
  "./icons3d/phone.webp",
  "./icons3d/plan.webp",
@@ -64,6 +66,7 @@ const FILES = [
  "./icons3d/sprinkler.webp",
  "./icons3d/star.webp",
  "./icons3d/staroff.webp",
+ "./icons3d/stay.webp",
  "./icons3d/stock.webp",
  "./icons3d/storm.webp",
  "./icons3d/supplier.webp",
@@ -103,7 +106,6 @@ const FILES = [
  "./models/Female_Adult_11.glb",
  "./models/Female_Adult_12.glb",
  "./models/Gardener_Male_01.glb",
- "./models/Goose.glb",
  "./models/Male_Adult_01.glb",
  "./models/Male_Adult_02.glb",
  "./models/Male_Adult_03.glb",

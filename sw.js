@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v02-3', FAR = /\/streets\/(flowers|barber|garage)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
+const NAME = 'business-trouble-v02-4', FAR = /\/streets\/(flowers|barber|garage|beach|online)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
 const FILES = [
  "./",
  "./icons/coin.webp",
@@ -10,28 +10,35 @@ const FILES = [
  "./icons/products.webp",
  "./icons3d/accident.webp",
  "./icons3d/alarm.webp",
+ "./icons3d/anchors.webp",
  "./icons3d/back.webp",
+ "./icons3d/backup.webp",
+ "./icons3d/ball.webp",
  "./icons3d/camera.webp",
  "./icons3d/case.webp",
  "./icons3d/cat.webp",
- "./icons3d/check.webp",
+ "./icons3d/chest.webp",
  "./icons3d/closed.webp",
  "./icons3d/contract.webp",
- "./icons3d/cross.webp",
  "./icons3d/crumbs.webp",
  "./icons3d/dog.webp",
  "./icons3d/fast.webp",
  "./icons3d/fire.webp",
+ "./icons3d/firewall.webp",
  "./icons3d/follow.webp",
+ "./icons3d/forecast.webp",
  "./icons3d/futures.webp",
  "./icons3d/guard.webp",
+ "./icons3d/hacker.webp",
  "./icons3d/hand.webp",
  "./icons3d/heart.webp",
  "./icons3d/help.webp",
+ "./icons3d/helpers.webp",
  "./icons3d/hiprogress.webp",
  "./icons3d/home.webp",
  "./icons3d/info.webp",
  "./icons3d/insurance.webp",
+ "./icons3d/invoice.webp",
  "./icons3d/lamp.webp",
  "./icons3d/lock.webp",
  "./icons3d/luck.webp",
@@ -44,18 +51,23 @@ const FILES = [
  "./icons3d/owner2.webp",
  "./icons3d/owner3.webp",
  "./icons3d/owner4.webp",
+ "./icons3d/owner5.webp",
+ "./icons3d/owner6.webp",
  "./icons3d/parade.webp",
+ "./icons3d/passwords.webp",
  "./icons3d/patrol.webp",
  "./icons3d/pause.webp",
  "./icons3d/phone.webp",
  "./icons3d/plan.webp",
  "./icons3d/play.webp",
  "./icons3d/quality.webp",
- "./icons3d/radar.webp",
  "./icons3d/replay.webp",
  "./icons3d/reply.webp",
  "./icons3d/review.webp",
+ "./icons3d/rule.webp",
+ "./icons3d/rush.webp",
  "./icons3d/safe.webp",
+ "./icons3d/sandbags.webp",
  "./icons3d/second.webp",
  "./icons3d/service.webp",
  "./icons3d/settings.webp",
@@ -72,8 +84,12 @@ const FILES = [
  "./icons3d/supplier.webp",
  "./icons3d/theft.webp",
  "./icons3d/tidy.webp",
+ "./icons3d/training.webp",
  "./icons3d/trophy.webp",
  "./icons3d/vibrate.webp",
+ "./icons3d/wind.webp",
+ "./icons3d/zoomin.webp",
+ "./icons3d/zoomout.webp",
  "./index.html",
  "./js/action.js",
  "./js/engine.js",
@@ -87,6 +103,8 @@ const FILES = [
  "./js/texts.js",
  "./js/turn.js",
  "./js/walks.js",
+ "./js/wow.js",
+ "./js/zoom.js",
  "./lib/libs/meshopt_decoder.module.js",
  "./lib/loaders/GLTFLoader.js",
  "./lib/three.core.min.js",
@@ -137,7 +155,6 @@ const FILES = [
  "./privacy.html",
  "./streets/bakery/depth.png",
  "./streets/bakery/leaves.webp",
- "./streets/bakery/night.webp",
  "./streets/bakery/noon.webp",
  "./streets/bakery/street.json",
  "./streets/bakery/sunrise.webp",
@@ -146,13 +163,13 @@ const FILES = [
  "./style.css"
 ];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('business-trouble-') && n !== NAME && !/^business-trouble-(flowers|barber|garage)$/.test(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('business-trouble-') && n !== NAME && !/^business-trouble-w-(flowers|barber|garage|beach|online)$/.test(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   const far = u.pathname.match(FAR);
   e.respondWith((async () => {
-    const c = await caches.open(far ? 'business-trouble-' + far[1] : NAME), hit = await c.match(e.request, { ignoreSearch: true }); if (hit) return hit;
-    try { const r = await fetch(e.request); if (far && r.ok) e.waitUntil(c.put(e.request, r.clone()).catch(() => {})); return r; }
+    const c = await caches.open(far ? 'business-trouble-w-' + far[1] : NAME), hit = await c.match(e.request, { ignoreSearch: true }); if (hit) return hit;
+    try { const r = await fetch(far ? new Request(e.request.url, { cache: 'no-cache' }) : e.request); if (far && r.ok) e.waitUntil(c.put(e.request, r.clone()).catch(() => {})); return r; }
     catch (x) { return e.request.mode === 'navigate' ? (await c.match('./index.html')) || Response.error() : Response.error(); }
   })());
 });

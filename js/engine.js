@@ -16,7 +16,7 @@ export const CARDS = {
   service:  { name: 'Regular service', kind: 'Reduce', cost: 100, places: ['inside'], vs: { machine: { chance: 0.25 } } },
   spare:    { name: 'Spare parts', kind: 'Reduce', cost: 70, places: ['inside'], vs: { machine: { damage: 0.4 } } },
   newoven:  { name: 'New machine', kind: 'Avoid', cost: 250, places: ['inside'], vs: { machine: { chance: 0 } } },
-  insurance:{ name: 'Insurance', kind: 'Share', cost: 60, places: ['office'], vs: { theft: { pay: 0.8 }, machine: { pay: 0.8 }, storm: { pay: 0.8 }, fire: { pay: 0.8 }, accident: { pay: 0.5 } } },
+  insurance:{ name: 'Insurance', kind: 'Share', cost: 60, places: ['office'], vs: { theft: { pay: 0.8 }, machine: { pay: 0.8 }, storm: { pay: 0.8 }, fire: { pay: 0.8 }, accident: { pay: 0.5 }, wind: { pay: 0.8 } } },
   contract: { name: 'Clear contract', kind: 'Share', cost: 45, places: ['office'], vs: { supplier: { pay: 0.5 } } },
   second:   { name: 'Second supplier', kind: 'Reduce', cost: 80, places: ['road'], vs: { supplier: { chance: 0.2 } } },
   stock:    { name: 'Extra stock', kind: 'Reduce', cost: 55, places: ['inside'], vs: { supplier: { damage: 0.35 } } },
@@ -27,6 +27,15 @@ export const CARDS = {
   alarm:    { name: 'Fire alarm', kind: 'Reduce', cost: 45, places: ['inside'], vs: { fire: { damage: 0.4 } } },
   sprinkler:{ name: 'Sprinkler', kind: 'Reduce', cost: 170, places: ['inside'], vs: { fire: { damage: 0.1 } } },
   tidy:     { name: 'Clean workshop', kind: 'Reduce', cost: 60, places: ['inside'], vs: { accident: { chance: 0.3 }, fire: { chance: 0.6 } } },
+  sandbags: { name: 'Sand bags', kind: 'Reduce', cost: 50, places: ['door'], vs: { storm: { damage: 0.45 } } },
+  forecast: { name: 'Weather warning', kind: 'Reduce', cost: 30, places: ['office'], vs: { storm: { damage: 0.7 }, wind: { chance: 0.6 } } },
+  anchors:  { name: 'Strong stands', kind: 'Reduce', cost: 40, places: ['inside'], vs: { wind: { chance: 0.25 } } },
+  passwords:{ name: 'Strong passwords', kind: 'Reduce', cost: 40, places: ['office'], vs: { hacker: { chance: 0.4 } } },
+  firewall: { name: 'Firewall', kind: 'Reduce', cost: 120, places: ['office'], vs: { hacker: { chance: 0.15 } } },
+  backup:   { name: 'Backup copy', kind: 'Reduce', cost: 60, places: ['inside'], vs: { hacker: { damage: 0.3 } } },
+  rule:     { name: 'Two people check', kind: 'Reduce', cost: 35, places: ['office'], vs: { invoice: { chance: 0.25 } } },
+  training: { name: 'Team training', kind: 'Reduce', cost: 75, places: ['inside'], vs: { invoice: { chance: 0.4 }, hacker: { chance: 0.6 }, rush: { damage: 0.7 } } },
+  helpers:  { name: 'Extra helpers', kind: 'Reduce', cost: 80, places: ['inside'], vs: { rush: { damage: 0.3 }, review: { chance: 0.6 } } },
   crumbs:   { name: 'Cat food', kind: 'Reduce', cost: 15, places: ['left', 'right'], vs: { goose: { chance: 0.15, far: 0.9 } } }
 };
 
@@ -46,14 +55,14 @@ export const reserve = (level, plan) => level.budget - spent(level, plan);
 // What a plan leaves of one risk: chance, damage and the part that insurance or a contract pays.
 // base: the chance before the plan. It is different when an earlier trouble makes this one more likely (risk.after).
 export function left(level, plan, risk, base = risk.chance) {
-  let chance = base, damage = risk.damage, own = 1; const by = [];
+  let chance = base, damage = risk.damage, own = 1, insured = 0; const by = [];
   for (const c of plan.cards) {
     const e = CARDS[c.id].vs[risk.type]; if (!e) continue; let k = 1;
     const side = !['left', 'right'].includes(risk.from) || e.any ? 'near' : c.at === 'door' ? 'door' : CARDS[c.id].places.includes('left') ? (c.at === risk.from ? 'near' : 'far') : 'near';
     const soft = v => c.up ? v * 0.5 : v;
     if (e.chance != null) { k = side === 'near' ? e.chance : e[side] ?? 1; if (k < 1) chance *= soft(k); }
     if (e.damage != null) { k = side === 'far' ? e.far ?? 1 : e.damage; damage *= soft(k); }
-    if (e.pay != null) { const p = c.up ? Math.min(0.95, e.pay + 0.1) : e.pay; k = 1 - p; own *= 1 - p; }
+    if (e.pay != null) { const p = c.up ? Math.min(0.95, e.pay + 0.1) : e.pay; k = 1 - p; if (c.id === 'insurance' && level.limit) insured = p; else own *= 1 - p; }
     if (k < 1) by.push(c.id);
   }
   for (const h of ['shield', 'owner']) {
@@ -61,6 +70,7 @@ export function left(level, plan, risk, base = risk.chance) {
     const here = at === risk.from || (risk.from === 'sky' && at === 'inside'); const k = here ? e : h === 'shield' && at === 'door' && ['left', 'right'].includes(risk.from) ? HELPERS.shield.door : 1;
     if (k < 1) { damage *= k; by.push(h); }
   }
+  if (insured && damage > 0) own *= 1 - Math.min(insured, level.limit / damage);   // the insurance company pays only up to its limit
   return { chance, damage, own, net: damage * own, by };
 }
 

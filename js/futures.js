@@ -4,7 +4,7 @@ import * as St from './street.js';
 import { GLTFLoader } from '../lib/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../lib/libs/meshopt_decoder.module.js';
 
-const N = 10, COUNT = 100, CODE = { theft: 1, machine: 2, supplier: 3, storm: 4, goose: 5, parade: 5, accident: 2, fire: 6, review: 7 }, TILE = ['sunrise', 'noon', 'sunset', 'night'];
+const N = 10, COUNT = 100, CODE = { theft: 1, machine: 2, supplier: 3, storm: 4, goose: 5, parade: 5, accident: 2, fire: 6, review: 7, wind: 4, hacker: 7, invoice: 3, rush: 5 }, TILE = ['sunrise', 'noon', 'sunset', 'night'];
 const S = new T.Scene(), cam = new T.PerspectiveCamera(50, 0.7, 0.1, 60); S.background = new T.Color(0x06121f);
 const U = { snap: { value: null }, tiles: { value: null }, go: { value: 0 }, play: { value: 0 }, show: { value: 0 }, t: { value: 0 }, spin: { value: 0 }, pick: { value: -1 }, pickK: { value: 0 }, screen: { value: new T.Vector3() }, wall: { value: new T.Vector4() } };
 const geo = new T.InstancedBufferGeometry(); { const p = new T.PlaneGeometry(1, 1, 1, 1); geo.index = p.index; geo.setAttribute('position', p.attributes.position); geo.setAttribute('uv', p.attributes.uv); geo.instanceCount = COUNT; }

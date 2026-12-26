@@ -5,14 +5,14 @@ import { MeshoptDecoder } from '../lib/libs/meshopt_decoder.module.js';
 import { PEOPLE, PERIOD, START, CAT, plan, at, ground, stepGround } from './walks.js';
 
 const LIGHTS = ['sunrise', 'noon', 'sunset', 'night'];
-export let R; const S = new T.Scene(), cam = new T.PerspectiveCamera(48, 0.75, 3, 200), base = new T.PerspectiveCamera(48, 0.75, 3, 200);
+export let R; const S = new T.Scene(), cam = new T.PerspectiveCamera(50, 1.35, 3, 200), base = new T.PerspectiveCamera(50, 1.35, 3, 200);
 export const scene = S, camera3 = cam, THREE = T;
 const v3 = (x, y, z, o = new T.Vector3()) => o.set(x, z, -y);          // street metres -> screen world
 
 // loading, with the number of bytes for the progress picture
 let onBytes = () => {};
 async function get(url, kind) {
-  const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
+  const r = await fetch(url, /streets\//.test(url) ? { cache: 'no-cache' } : undefined);          // never an old street from the memory of the browser if (!r.ok) throw new Error(url + ' ' + r.status);
   const rd = r.body.getReader(), parts = [];
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); onBytes(value.length); }
   const b = new Blob(parts); return kind === 'json' ? JSON.parse(await b.text()) : kind === 'buf' ? b.arrayBuffer() : b;
@@ -59,11 +59,11 @@ bg.frustumCulled = false; bg.renderOrder = -10; S.add(bg);
 
 // ---------------------------------------------------------------- light
 const sun = new T.DirectionalLight(0xffffff, 1); sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 90 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 2.5;
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 90 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 2.5;
 const probe = new T.LightProbe(); S.add(sun, sun.target, probe);
 const lampSpots = [[10.9, -3.62, 3.8, 30], [-5.5, -3.62, 3.8, 30], [6, -11.6, 3.8, 30], [20, -3.62, 3.8, 30], [7.5, -0.35, 1.9, 13]];
 const lamps = lampSpots.map(([x, y, z]) => { const l = new T.PointLight(0xffb062, 0, 0, 2); v3(x, y, z, l.position); S.add(l); return l; });
-v3(6.5, -4.5, 0, sun.target.position); sun.target.updateMatrixWorld();
+v3(6.2, -4.5, 0, sun.target.position); sun.target.updateMatrixWorld();
 let gloom = 0, windNow = 1; let L, now = 'noon', from = 'noon', mixT = 1, vis;
 const st = { dir: new T.Vector3(), col: new T.Color(), sh: Array.from({ length: 9 }, () => new T.Vector3()) };
 function applyLight(k) {
@@ -120,7 +120,7 @@ function tune(mat, u) {                                                // each p
   mat.onBeforeCompile = s => { s.uniforms.uSun = u; s.fragmentShader = 'uniform float uSun;\n' + s.fragmentShader.replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= uSun;')); };
   mat.customProgramCacheKey = () => 'sun';
 }
-const raw = {}, load = file => raw[file] ||= get('models/' + file + '.glb', 'buf').then(b => loader.parseAsync(b, ''));
+const raw = {}, HOMES = { Female_Adult_17: 'streets/beach/', Female_Adult_03: 'streets/beach/', Male_Adult_04: 'streets/online/', Male_Adult_14: 'streets/online/', buoy: 'streets/beach/', chest: 'streets/beach/' }, load = file => raw[file] ||= get((HOMES[file] || 'models/') + file + '.glb', 'buf').then(b => loader.parseAsync(b, ''));
 function copy(src) {                                                   // a second person with the same pictures, but with his own bones
   const c = src.clone(), A = [], B = []; src.traverse(x => A.push(x)); c.traverse(x => B.push(x)); const m = new Map(A.map((x, i) => [x, B[i]]));
   A.forEach((x, i) => { if (x.isMesh) B[i].material = x.material.clone(); if (x.isSkinnedMesh) { B[i].skeleton = new T.Skeleton(x.skeleton.bones.map(b => m.get(b)), x.skeleton.boneInverses); B[i].bindMatrix.copy(x.bindMatrix); B[i].bindMatrixInverse.copy(x.bindMatrixInverse); } if (x.morphTargetInfluences) B[i].morphTargetInfluences = x.morphTargetInfluences.slice(); }); return c;
@@ -197,7 +197,7 @@ const OFF = { hidden: true, x: 60, y: -2, v: 0, dir: [1, 0], clip: 'idle' };
 const RUN = { run: 2.85, run_m: 2.88, run_f: 2.77, run_x: 3.5, run_y: 2.24, run_z: 5.84 };
 function place(A) { return !A.mode ? OFF : A.mode === 'free' ? A.f : A.mode === 'plan' ? at(A.plan, clock + A.start) : at(A.script, clock - A.t0); }
 function update(A, dt) {
-  A.dt = dt; const p = place(A), show = !p.hidden && p.x < 43 && p.x > -4.6; A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
+  A.dt = dt; const p = place(A), show = !p.hidden && p.x < 43 && p.x > -8.7; A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
   const target = Math.atan2(p.dir[0], -p.dir[1]);
   if (!A.shown) { A.ang = target; A.angV = 0; A.px = p.x; A.py = p.y; for (const k of ['w', 'feel', 'gap', 'goal']) A[k] = k === 'w' ? {} : null; }
   A.goal = A.ang + angleTo(A.ang, target); glide(A, 'ang', A.goal, p.turn || (p.v > 0.05 ? 9 : 6.5), dt, p.turn ? 14 : 3.4); const turning = p.v < 0.05 ? Math.min(1, Math.abs(A.angV) / 1.2) : 0;
@@ -246,7 +246,7 @@ function leaves(dt, t) { Lf.forEach((l, i) => { l.t += dt; if (l.t > 11 || !l.on
 
 
 // ---------------------------------------------------------------- the cast: loaded when needed, hidden when free
-const SPEED = { Male_Adult_03: 0.821, Business_Female_02: 0.9347, Female_Adult_08: 1.322, Delivery_Male_01: 1.3484, Male_Adult_12: 1.0117, Chef_Female_01: 1.2138, Female_Adult_12: 1.5305, Male_Adult_17: 1.4954, Business_Male_04: 1.3484, Male_Adult_20: 1.0117, Male_Adult_06: 1.3484, Male_Adult_09: 1.4954, Male_Adult_16: 1.0117, Male_Adult_10: 1.3484, Female_Adult_04: 1.322, Male_Adult_11: 1.0117, Security_Female_01: 1.2138, Security_Male_01: 1.0117, Construction_Female_01: 1.322, Gardener_Male_01: 1.0117, Male_Adult_01: 1.3484, Female_Adult_05: 0.9347, Shield: 0.625, Goose: 0.4, Cat: 0.17, Female_Adult_11: 1.322, Wood_Male_01: 1.0117, Female_Adult_01: 1.322, Male_Adult_13: 1.3484, Male_Adult_02: 1.0117 };
+const SPEED = { Male_Adult_03: 0.821, Business_Female_02: 0.9347, Female_Adult_08: 1.322, Delivery_Male_01: 1.3484, Male_Adult_12: 1.0117, Chef_Female_01: 1.2138, Female_Adult_12: 1.5305, Male_Adult_17: 1.4954, Business_Male_04: 1.3484, Male_Adult_20: 1.0117, Male_Adult_06: 1.3484, Male_Adult_09: 1.4954, Male_Adult_16: 1.0117, Male_Adult_10: 1.3484, Female_Adult_04: 1.322, Male_Adult_11: 1.0117, Security_Female_01: 1.2138, Security_Male_01: 1.0117, Construction_Female_01: 1.322, Gardener_Male_01: 1.0117, Male_Adult_01: 1.3484, Female_Adult_05: 0.9347, Shield: 0.625, Goose: 0.4, Cat: 0.17, Female_Adult_11: 1.322, Wood_Male_01: 1.0117, Female_Adult_01: 1.322, Male_Adult_13: 1.3484, Male_Adult_02: 1.0117, Female_Adult_17: 1.322, Female_Adult_03: 1.322, Male_Adult_04: 1.3484, Male_Adult_14: 1.0117 };
 const cast = {};
 export function call(file) { return cast[file] ||= actor(file, { kind: file === 'Shield' ? 'dog' : file === 'Cat' ? 'cat' : 'person', speed: SPEED[file] }).then(A => (A.name = file, A)); }
 export function stand(A, x, y, face = [-0.6, -0.8], clip = 'idle') { A.mode = 'script'; A.run = false; A.t0 = clock; A.script = plan({ speed: 1, once: 1, legs: [{ go: [[x, y], [x, y - 0.01]], stop: 1e6, face, clip }] }); }
@@ -275,7 +275,7 @@ const things = [];
 export function drive(V, pts, { gone = false } = {}) { const here = V.mode && V.h.visible; if (here) pts = [[V.pos.x, V.pos.y], ...pts]; V.mode = 1; V.t0 = clock; V.script = plan({ speed: 6.5, once: 1, legs: [{ go: pts, stop: gone ? 0.01 : 1e6, face: gone ? null : [-1, 0], soft: here }] }); V.warn = false; return V.script.legs[0].dur; }
 export function park(V, x, y, warn = false) { V.mode = 1; V.t0 = clock; V.script = plan({ speed: 5, once: 1, legs: [{ go: [[x + 0.02, y], [x, y]], stop: 1e6, face: [-1, 0] }] }); V.warn = warn; }
 function updateVan(V, dt) {
-  const p = V.mode ? at(V.script, clock - V.t0) : OFF; V.pos = p; const on = !p.hidden && p.x < 58 && p.x > -10; V.h.visible = V.under.visible = on; if (!on) return; const g = (ground(p.x, p.y - 0.8) + ground(p.x, p.y + 0.8)) / 2; v3(p.x, p.y, g, V.h.position); const a = Math.atan2(p.dir[0], -p.dir[1]); glide(V, 'ang', V.ang == null ? a : V.ang + angleTo(V.ang, a), 4, dt); V.h.rotation.y = V.ang;
+  const p = V.mode ? at(V.script, clock - V.t0) : OFF; V.pos = p; const on = !p.hidden && p.x < 58 && p.x > -12.5; V.h.visible = V.under.visible = on; if (!on) return; const g = (ground(p.x, p.y - 0.8) + ground(p.x, p.y + 0.8)) / 2; v3(p.x, p.y, g, V.h.position); const a = Math.atan2(p.dir[0], -p.dir[1]); glide(V, 'ang', V.ang == null ? a : V.ang + angleTo(V.ang, a), 4, dt); V.h.rotation.y = V.ang;
   for (const w of V.wheels) w.rotateX(p.v * dt / 0.34); V.u.value = lerp(sunAt(from, p.x, p.y, 1), sunAt(now, p.x, p.y, 1), mixT); V.under.position.set(V.h.position.x, g + 0.01, V.h.position.z); V.under.rotation.y = V.ang; V.under.material.opacity = blobK; for (const m of V.blink) m.emissiveIntensity = V.warn && clock % 0.9 < 0.45 ? 5 : 0;
 }
 // defenses that can be seen
@@ -293,14 +293,14 @@ export async function showCard(id, place, on) {
   else if (id === 'crumbs') { p = props['crumbs-' + place]; if (!p) { const h = new T.Group(), u = { value: 1 }; for (const [bx, col, fill, hi] of [[-0.26, 0x2f7fd0, 0x6b3d1c, 0.075], [0.26, 0xe8e4da, 0xf7f4ec, 0.07]]) { const pts = [[0, 0.01], [0.2, 0], [0.225, 0.02], [0.19, 0.12], [0.175, 0.12], [0.15, 0.05], [0, 0.045]].map(q => new T.Vector2(...q)), b = new T.Mesh(new T.LatheGeometry(pts, 28), new T.MeshStandardMaterial({ color: col, roughness: 0.35, side: T.DoubleSide })), f = new T.Mesh(new T.CylinderGeometry(0.172, 0.15, 0.03, 24).translate(0, hi + 0.012, 0), new T.MeshStandardMaterial({ color: fill, roughness: fill > 0xf00000 ? 0.25 : 0.9 })); for (const m of [b, f]) { m.position.x = bx; m.castShadow = m.receiveShadow = true; tune(m.material, u); h.add(m); } if (bx < 0) for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 0.14 * Math.sqrt(i / 26), k = new T.Mesh(new T.IcosahedronGeometry(0.022, 1), f.material); k.position.set(bx + Math.cos(a) * r, hi + 0.035, Math.sin(a) * r); h.add(k); } } h.scale.setScalar(1.35); S.add(h); p = props['crumbs-' + place] = { h, u, pop: 0 }; } v3(x + (place === 'left' ? -0.6 : 0.9), y - 0.5, ground(x, y) + 0.005, p.h.position); p.h.rotation.y = 0.5; }
   else if (id === 'guard') { const A = await call(place === 'left' ? 'Security_Female_01' : 'Security_Male_01'); if (on) stand(A, x, y, place === 'left' ? [-0.95, -0.4] : place === 'right' ? [0.5, -0.85] : [-0.4, -0.9]); else free(A); return; }
   else if (id === 'service') { const A = await call('Construction_Female_01'); if (on) stand(A, 6.0, -0.55, [0.1, 1], 'work'); else free(A); return; }
-  else if (id === 'second') { const V = await van('van2'); if (on) park(V, 22.4, -5.7); else V.mode = null; return; }
+  else if (id === 'second') { const V = await van('van2'); if (on) park(V, 18.6, -5.7); else V.mode = null; return; }
   else if (id === 'shutters') { shutters(on ? 0.16 : 0); return; }
   else return;
   if (on && !p.h.visible) p.pop = 0.001; p.h.visible = on;
 }
 export function clearCards() { for (const k in props) { props[k].h.visible = false; if (props[k].glow) props[k].glow.visible = false; if (props[k].led) props[k].led.visible = false; } lamps.forEach((l, i) => { l.extra = 0; v3(...lampSpots[i].slice(0, 3), l.position); }); shutters(0); for (const f of ['Security_Female_01', 'Security_Male_01', 'Construction_Female_01']) cast[f]?.then(free); vans.van2?.then(V => V.mode = null); vans.van?.then(V => V.mode = null); }
 // sacks, boxes and coins that lie on the street during the action
-const loose = { sack: [], boxes: [], croissant: [], coin: [], tyre: [], phone: [], fire: [], ext: [] };
+const loose = { sack: [], boxes: [], croissant: [], coin: [], tyre: [], phone: [], fire: [], ext: [], parasol: [], ball: [], chute: [], buoy: [], chest: [] };
 export const floor = (x, y) => ground(x, y);
 export const yawOf = (x, y) => Math.atan2(cam.position.x - x, cam.position.z + y);
 export function handOf(A) { const a = A.arms?.find(a => a.s < 0); if (!a) return null; a.h.getWorldPosition(Hv); return [Hv.x, -Hv.z, Hv.y]; } const Hv = new T.Vector3();
@@ -315,11 +315,14 @@ export async function item(kind) {
     else if (kind === 'coin') { coinGeo ||= new T.CylinderGeometry(0.12, 0.12, 0.028, 20).rotateX(Math.PI / 2); const m = new T.Mesh(coinGeo, new T.MeshStandardMaterial({ color: 0xffb52e, roughness: 0.32, emissive: 0x7a4300, emissiveIntensity: 0.9 })); m.castShadow = true; tune(m.material, u); m.material.metalness = 0.35; h.add(m); }
     else if (kind === 'phone') { const a = new T.Mesh(new T.BoxGeometry(0.085, 0.17, 0.012), new T.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.25 })), b = new T.Mesh(new T.PlaneGeometry(0.074, 0.155).translate(0, 0, 0.0075), new T.MeshBasicMaterial({ color: 0x86c4ff })), c = sprite(0xff3322, 0.09); c.position.set(0.02, 0.05, -0.02); a.castShadow = true; tune(a.material, u); h.add(a, b, c); base = 1.25; }
     else if (kind === 'fire') { const m = new T.Mesh(new T.PlaneGeometry(1.15, 1.7).translate(0, 0.83, 0), new T.ShaderMaterial({ uniforms: { t: { value: 0 }, s: { value: Math.random() * 50 } }, vertexShader: 'varying vec2 p; void main(){ p = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: FLAME, transparent: true, depthWrite: false, toneMapped: false, premultipliedAlpha: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor })); m.onBeforeRender = () => { m.material.uniforms.t.value = clock; }; const g = sprite(0xff6a1a, 3.2); g.position.set(0, 0.45, 0.05); g.material.opacity = 0.5; h.add(m, g); }
+    else if (makers[kind]) base = await makers[kind](h, u);
     else { const g = await load(kind); const o = g.scene.clone(); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.castShadow = true; tune(m.material, u); } }); base = kind === 'boxes' ? 0.62 : kind === 'tyre' ? 1.15 : kind === 'ext' ? 0.9 : 2.1; h.add(o); }
-    S.add(h); p = { kind, h, u, base, under: makeSpot(kind === 'coin' ? 0.3 : 0.7, kind === 'coin' ? 0.3 : 0.7) }; loose[kind].push(p); } p.on = true; p.x = p.y = 0; p.z = 0; p.ry = 0; p.rx = 0; p.k = 1; return p;
+    S.add(h); p = { kind, h, u, base, under: makeSpot(...(kind === 'coin' ? [0.3, 0.3] : kind === 'ball' ? [1.9, 1.9] : kind === 'parasol' ? [0.8, 1.9] : [0.7, 0.7])) }; loose[kind].push(p); } p.on = true; p.x = p.y = 0; p.z = 0; p.ry = 0; p.rx = 0; p.k = 1; return p;
 }
+export const makers = {}, hooks = [];                                   // wow.js adds its own things here
+export const kit = { tune, spot: makeSpot, sprite, puff: o => smoke?.add(o), spark: o => sparks?.add(o), sun: (x, y) => sunAt(now, x, y, 1), light: () => ({ lum: 0.30 + 0.62 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.55), dir: st.dir }), async model(file, u) { const g = await load(file), o = g.scene.clone(); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.castShadow = m.receiveShadow = true; m.material.metalness = Math.min(0.2, m.material.metalness); tune(m.material, u); } }); return o; } };
 export const drop = p => { p.on = p.held = false; p.h.visible = p.under.visible = false; };
-function items() { for (const k in loose) for (const p of loose[k]) { p.h.visible = p.under.visible = p.on; if (!p.on) continue; const g = ground(p.x, p.y); v3(p.x, p.y, g + p.z, p.h.position); p.h.rotation.set(p.rx, p.ry, 0, 'YXZ'); p.h.scale.setScalar(p.base * p.k); p.under.position.set(p.x, g + 0.004, -p.y); p.under.material.opacity = blobK * Math.max(0.1, 0.8 - p.z * 0.5); p.u.value = sunAt(now, p.x, p.y, 1); } }
+function items() { for (const k in loose) for (const p of loose[k]) { p.h.visible = p.under.visible = p.on; if (!p.on) continue; const g = ground(p.x, p.y); v3(p.x, p.y, g + p.z, p.h.position); p.q ? p.h.quaternion.copy(p.q) : p.h.rotation.set(p.rx, p.ry, 0, 'YXZ'); p.h.scale.setScalar(p.base * p.k); p.under.position.set(p.x, g + 0.004, -p.y); p.under.material.opacity = blobK * Math.max(0.1, 0.8 - p.z * 0.5); p.u.value = sunAt(now, p.x, p.y, 1); } }
 let zoneM; export function zone(x, y, r, on) { if (!zoneM) { zoneM = new T.Group(); const mat = o => new T.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: o, depthWrite: false, toneMapped: false }); const a = new T.Mesh(new T.RingGeometry(0.965, 1, 72).rotateX(-Math.PI / 2), mat(0.75)), b = new T.Mesh(new T.CircleGeometry(0.965, 72).rotateX(-Math.PI / 2), mat(0.09)); a.renderOrder = b.renderOrder = -3; zoneM.add(a, b); S.add(zoneM); } zoneM.visible = !!on; if (on) { v3(x, y, ground(x, -3) + 0.03, zoneM.position); zoneM.scale.setScalar(r * (1 + 0.015 * Math.sin(clock * 3))); } }
 export const vansNow = () => things.filter(V => V.mode && V.h.visible && V.pos && !V.pos.hidden).map(V => V.pos);
 export const equipment = (id, place) => props[id + '-' + place];
@@ -348,14 +351,20 @@ rain.frustumCulled = false; rain.renderOrder = 50; rain.visible = false; S.add(r
 export const storm = v => { stormTo = v; }; export const lightning = () => { flash = 1; };
 
 // ---------------------------------------------------------------- which part of the picture is on the screen
-const AR = 0.75; export const view = { cx: 0.44, cy: 0.5, z: 1, tx: 0.44, ty: 0.5, tz: 1, a: 0.6 }; let lastLook = 'street', wide = null; const WIDE = { street: [0.5, 0.45, 1], shop: [0.42, 0.45, 1.3], action: [0.5, 0.42, 1], plan: [0.45, 0.43, 1], right: [0.62, 0.43, 1.3], left: [0.3, 0.42, 1.3] }; export const isWide = () => !!wide; let quality = Math.min(2, globalThis.devicePixelRatio || 1), canvas; export const speed = { fps: 60, low: 999 };
-export function look(name, now_) { lastLook = name; if (wide) { const w = WIDE[name]; [view.tx, view.ty, view.tz] = w; } else Object.assign(view, { street: { tx: 0.44, ty: 0.5, tz: 1 }, shop: { tx: 0.40, ty: 0.40, tz: 1.45 }, action: { tx: 0.50, ty: 0.30, tz: 1.12 }, plan: { tx: 0.46, ty: 0.39, tz: 1.08 }, right: { tx: 0.62, ty: 0.42, tz: 1.5 }, left: { tx: 0.2, ty: 0.36, tz: 1.5 } }[name]); if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = view.tz; } }
+let AR = 1.347, PW = 2560, PH = 1900; export const view = { cx: 0.5, cy: 0.5, z: 1, tx: 0.5, ty: 0.5, tz: 1, a: 0.6, u: 1, ox: 0, oy: 0 }; let lastLook = 'street', wide = null; export const isWide = () => !!wide; let quality = Math.min(2, globalThis.devicePixelRatio || 1), canvas; export const speed = { fps: 60, low: 999 };
+const TALL = { street: [0.505, 0.5, 1.12], shop: [0.51, 0.45, 2.0], action: [0.57, 0.375, 1.75], plan: [0.555, 0.43, 1.25], right: [0.64, 0.46, 1.9], left: [0.42, 0.37, 1.9] }, WIDE = { street: [0.5, 0.47, 1.05], shop: [0.52, 0.45, 2.1], action: [0.57, 0.42, 1.62], plan: [0.54, 0.43, 1.35], right: [0.64, 0.45, 1.9], left: [0.42, 0.38, 1.9] };
+export function look(name, now_) { lastLook = name; [view.tx, view.ty, view.tz] = (wide ? WIDE : TALL)[name]; view.ox = view.oy = 0; if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = zoomNow(); } }
+// zoom: u is the wish of the player. 1 = normal. The picture is never smaller than the screen.
+const ZMAX = 4.2, zoomNow = () => T.MathUtils.clamp(view.tz * (view.follow ? 1 : view.u), 1, ZMAX);
+export function zoom(f, set) { view.u = T.MathUtils.clamp(set ?? T.MathUtils.clamp(view.tz * view.u, 1, ZMAX) * f / view.tz, 0.4, 2.6); return view.u; }
+export const zoomEnd = () => { const z = view.tz * view.u; return z <= 1.01 ? -1 : z >= ZMAX - 0.02 || view.u >= 2.59 ? 1 : 0; };
+export function pan(dx, dy) { if (!view.r) return; view.ox -= dx / view.w_ * view.r[2]; view.oy += dy / view.h_ * view.r[3]; view.cx -= dx / view.w_ * view.r[2]; view.cy += dy / view.h_ * view.r[3]; }
 export function follow(A) { view.follow = A; }
-export function resize() { if (!canvas) return; const p_ = canvas.parentElement, r = { width: p_.clientWidth, height: p_.clientHeight }; if (!r.width || !r.height) return; view.a = r.width / r.height; const w_ = view.a > 1; if (w_ !== wide) { wide = w_; look(lastLook, true); } R.setPixelRatio(Math.min(devicePixelRatio, quality)); R.setSize(r.width, r.height, false); view.w_ = r.width; view.h_ = r.height; smoke && (smoke.p.material.uniforms.h.value = sparks.p.material.uniforms.h.value = r.height * R.getPixelRatio() * 1.1 * (wide ? 0.571 * view.a / AR : 1)); }
+export function resize() { if (!canvas) return; const p_ = canvas.parentElement, r = { width: p_.clientWidth, height: p_.clientHeight }; if (!r.width || !r.height) return; view.a = r.width / r.height; const w_ = view.a > 1; if (w_ !== wide) { wide = w_; look(lastLook, true); } R.setPixelRatio(Math.min(devicePixelRatio, quality)); R.setSize(r.width, r.height, false); view.w_ = r.width; view.h_ = r.height; }
 const V2 = new T.Vector3();
 function rectFor(cx, cy, z, a) { const w = Math.min(1, a / AR) / z, h = Math.min(1, AR / a) / z; cx = T.MathUtils.clamp(cx, w / 2, 1 - w / 2); cy = T.MathUtils.clamp(cy, h / 2, 1 - h / 2); return [cx - w / 2, cy - h / 2, w, h]; }
-function useRect([x, y, w, h]) { bgU.rect.value.set(x, y, w, h); cam.setViewOffset(1440, 1920, x * 1440, (1 - y - h) * 1920, w * 1440, h * 1920); view.r = [x, y, w, h]; }
-function camera(dt) { if (view.follow?.h?.visible) { V2.copy(view.follow.h.position); V2.y += 0.9; V2.project(base); view.tx = V2.x / 2 + 0.5; view.ty = V2.y / 2 + 0.5; } const k = dt ? 1 - Math.exp(-dt * 3.2) : 1; for (const [a, b] of [['z', 'tz'], ['cx', 'tx'], ['cy', 'ty']]) view[a] = lerp(view[a], view[b], k); view.shake = Math.max(0, (view.shake || 0) - (dt || 0) * 2.6); const q = view.shake ** 2 * 0.016; useRect(rectFor(view.cx + q * Math.sin(run * 61), view.cy + q * Math.sin(run * 53 + 1), view.z, view.a)); }
+function useRect([x, y, w, h]) { bgU.rect.value.set(x, y, w, h); cam.setViewOffset(PW, PH, x * PW, (1 - y - h) * PH, w * PW, h * PH); view.r = [x, y, w, h]; if (smoke) smoke.p.material.uniforms.h.value = sparks.p.material.uniforms.h.value = view.h_ * R.getPixelRatio() * 0.62 / h; }
+function camera(dt) { if (view.follow?.h?.visible) { V2.copy(view.follow.h.position); V2.y += 0.9; V2.project(base); view.tx = V2.x / 2 + 0.5; view.ty = V2.y / 2 + 0.5; } const k = dt ? 1 - Math.exp(-dt * 3.2) : 1; const live_ = document.body.classList.contains('fight'); if (live_ && !view.hold) { view.ox *= Math.exp(-(dt || 0) * 0.9); view.oy *= Math.exp(-(dt || 0) * 0.9); } const zt = zoomNow(), hw = Math.min(1, view.a / AR) / zt / 2, hh = Math.min(1, AR / view.a) / zt / 2, gx = T.MathUtils.clamp(view.tx + view.ox, hw, 1 - hw), gy = T.MathUtils.clamp(view.ty + view.oy, hh, 1 - hh); view.ox = gx - view.tx; view.oy = gy - view.ty; view.z = lerp(view.z, zt, dt ? 1 - Math.exp(-dt * (view.hold ? 16 : 6)) : 1); if (!view.hold) { view.cx = lerp(view.cx, gx, k); view.cy = lerp(view.cy, gy, k); } view.shake = Math.max(0, (view.shake || 0) - (dt || 0) * 2.6); const q = view.shake ** 2 * 0.016; useRect(rectFor(view.cx + q * Math.sin(run * 61), view.cy + q * Math.sin(run * 53 + 1), view.z, view.a)); }
 export function toScreen(x, y, z) { v3(x, y, z, V2).project(cam); return [(V2.x / 2 + 0.5) * view.w_, (0.5 - V2.y / 2) * view.h_]; }
 
 export function onPicture(x, y) { v3(x, y, 0.9, V2).project(base); return [V2.x / 2 + 0.5, V2.y / 2 + 0.5]; }
@@ -371,7 +380,7 @@ export function step(dt) {
   if (mixT < 1) mixT = Math.min(1, mixT + dt / 3); const k = mixT * mixT * (3 - 2 * mixT); bgU.k.value = k; shadowMat.uniforms.k.value = k; applyLight(k);
   const lum = 0.35 + 0.65 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.6); for (const m of shiny) m.envMapIntensity = lum;
   for (const A of actors) update(A, dt); for (const V of things) updateVan(V, dt); leaves(dt, run);
-  items();
+  items(); for (const f of hooks) f(dt);
   for (const key in props) { const p = props[key]; if (!p.h.visible) continue; if (p.pop < 1) { p.pop = Math.min(1, p.pop + dt * 2.6); const q = p.pop, b = 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2; p.base ??= p.h.scale.x; p.h.scale.setScalar(p.base * Math.max(0.02, b)); } if (p.turn) p.h.rotation.y = 0.15 + Math.sin(run * 0.8) * p.turn; if (p.led?.visible) p.led.material.opacity = run % 1.6 < 0.8 ? 0.9 : 0.25; const q = p.h.position; p.u.value = sunAt(now, q.x, -q.z, 1); }
   shut.v += Math.sign(shut.to - shut.v) * Math.min(Math.abs(shut.to - shut.v), dt * 0.7); for (const m of shut.m) { m.visible = shut.v > 0.01; m.scale.y = Math.max(0.01, 2.0 * shut.v); m.material.map.repeat.y = shut.v; m.material.map.offset.y = 0; m.u.value = sunAt(now, m.position.x, -0.5, 1); }
   if (fx.smoke > 0.01 && Math.random() < dt * 34 * fx.smoke) smoke.add({ x: 4.6 + Math.random() * 1.6, y: -0.35, z: 1.9 + Math.random() * 0.5, vx: -0.25 + Math.random() * 0.6, vy: -0.28, vz: 0.42 + Math.random() * 0.3, life: 2.6 + Math.random(), s0: 0.35, s1: 1.9, c: [0.34, 0.33, 0.33].map(v => v * (0.6 + 0.7 * lum)), a: 0.42 * Math.min(1, fx.smoke) });
@@ -386,15 +395,15 @@ export function drawTile(rt, light, rect, dark = 0) {
 
 // ---------------------------------------------------------------- start and change of place
 export async function open(canvas_, progress) {
-  canvas = canvas_; R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.CustomToneMapping; R.autoClear = false; sun.shadow.mapSize.setScalar(2048); smoke = new Puff(110, false); sparks = new Puff(200, true); smoke.p.renderOrder = 20; sparks.p.renderOrder = 21; addEventListener('resize', resize);
+  canvas = canvas_; R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.toneMapping = T.CustomToneMapping; R.autoClear = false; sun.shadow.mapSize.setScalar(2048); smoke = new Puff(130, false); sparks = new Puff(320, true); smoke.p.renderOrder = 20; sparks.p.renderOrder = 21; addEventListener('resize', resize);
 }
 const streets = {}; export let shopNow = null;
 export async function loadStreet(id, bytes) {
-  onBytes = bytes || (() => {}); if (!streets[id]) { const dir = 'streets/' + id + '/'; const s = { L: await get(dir + 'street.json', 'json') }; const [d, m, sunBin, ...p] = await Promise.all([picture(dir + 'depth.png', T.NearestFilter), picture(dir + 'leaves.webp'), get('streets/sun.bin', 'buf'), ...LIGHTS.filter(k => s.L.lights[k]).map(k => picture(dir + k + '.webp'))]); Object.assign(s, { d, m, vis: new Uint8Array(sunBin), pics: Object.fromEntries(LIGHTS.filter(k => s.L.lights[k]).map((k, i) => [k, p[i]])) }); if (!s.pics.night) { s.pics.night = s.pics.sunset; s.L.lights.night = s.L.lights.sunset; } streets[id] = s; }
+  onBytes = bytes || (() => {}); if (!streets[id]) { const dir = 'streets/' + id + '/'; const s = { L: await get(dir + 'street.json', 'json') }; const own = Object.keys(HOMES).filter(f => HOMES[f] === dir).map(load), [d, m, sunBin, ...p] = await Promise.all([picture(dir + 'depth.png', T.NearestFilter), picture(dir + 'leaves.webp'), get(s.L.sun ? dir + 'sun.bin' : 'streets/sun.bin', 'buf'), ...LIGHTS.filter(k => s.L.lights[k]).map(k => picture(dir + k + '.webp'))]); Object.assign(s, { d, m, vis: new Uint8Array(sunBin), pics: Object.fromEntries(LIGHTS.filter(k => s.L.lights[k]).map((k, i) => [k, p[i]])) }); await Promise.all(own); if (!s.pics.night) { s.pics.night = s.pics.sunset; s.L.lights.night = s.L.lights.sunset; } streets[id] = s; }
   for (const k in streets) if (k !== id) { const o = streets[k]; o.d.dispose(); o.m.dispose(); for (const n in o.pics) o.pics[n].dispose(); delete streets[k]; }   // keep only one street in the memory of the phone
   const s = streets[id]; L = s.L; vis = s.vis; Object.assign(pics, s.pics); bgU.depth.value = s.d; bgU.mask.value = s.m; shopNow = id;
-  const pv = v3(...L.cam.pos), lk = v3(...L.cam.look, new T.Vector3()); for (const c of [cam, base]) { c.position.copy(pv); c.up.set(0, 1, 0); c.lookAt(lk); c.updateMatrixWorld(); c.updateProjectionMatrix(); }
-  if (!shadowMat.uniforms.va.value) { const o = L.vis, g = new Uint8Array(o.w * o.h * 4); for (let i = 0; i < o.w * o.h; i++) { for (let c = 0; c < 3; c++) g[i * 4 + c] = vis[i * 8 + c * 2]; g[i * 4 + 3] = 255; } const vt = new T.DataTexture(g, o.w, o.h); vt.minFilter = vt.magFilter = T.LinearFilter; vt.needsUpdate = true; shadowMat.uniforms.va.value = vt; makeGround(); }
+  const pv = v3(...L.cam.pos), lk = v3(...L.cam.look, new T.Vector3()); AR = L.cam.w / L.cam.h; PW = L.cam.w; PH = L.cam.h; leaf.visible = id !== 'beach'; for (const c of [cam, base]) { c.fov = L.cam.fov; c.aspect = AR; c.position.copy(pv); c.up.set(0, 1, 0); c.lookAt(lk); c.updateMatrixWorld(); c.updateProjectionMatrix(); }
+  { const old = shadowMat.uniforms.va.value; old?.dispose(); const o = L.vis, g = new Uint8Array(o.w * o.h * 4); for (let i = 0; i < o.w * o.h; i++) { for (let c = 0; c < 3; c++) g[i * 4 + c] = vis[i * 8 + c * 2]; g[i * 4 + 3] = 255; } const vt = new T.DataTexture(g, o.w, o.h); vt.minFilter = vt.magFilter = T.LinearFilter; vt.needsUpdate = true; shadowMat.uniforms.va.value = vt; makeGround(); }
   setLight(now, true); resize();
 }
 let last = 0, frames = 0, ft = 0, slow = 0;

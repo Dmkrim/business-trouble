@@ -17,9 +17,9 @@ export function stepGround(x, y) {                   // the same ground, softene
 // go: points to walk through. stop: seconds, face: turn to this direction [x,y], clip: what to do
 export const PEOPLE = {
   Male_Adult_03: { speed: 0.821, legs: [
-    { go: [[42, -1.2], [15.5, -1.2], [13.6, -1.75], [12.2, -2.45], [9, -2.45], [4, -2.45], [-4.5, -2.45]], stop: 0 }] },
+    { go: [[42, -1.2], [15.5, -1.2], [13.6, -1.75], [12.2, -2.45], [9, -2.45], [4, -2.3], [0, -1.8], [-8.6, -1.6]], stop: 0 }] },
   Business_Female_02: { speed: 0.9347, legs: [
-    { go: [[-4.5, -3.2], [4, -3.2], [9, -3.2], [12.2, -3.05], [14, -2.45], [16, -2.3], [42, -2.35]], stop: 0 }] },
+    { go: [[-8.6, -2.7], [-4.5, -2.75], [0, -3.0], [4, -3.2], [9, -3.2], [12.2, -3.05], [14, -2.45], [16, -2.3], [42, -2.35]], stop: 0 }] },
   Female_Adult_08: { speed: 1.322, legs: [
     { go: [[1.0, -10.4], [1.0, -4.6], [1.7, -3.4], [3.4, -2.75], [5.2, -2.55], [6.0, -1.95]], stop: 7, face: [0.25, 1] },
     { go: [[6.0, -1.95], [6.7, -2.55], [9, -2.8], [12, -2.45], [15, -2.35], [42, -2.35]], stop: 0 }] },
@@ -34,7 +34,7 @@ export const PEOPLE = {
     { go: [[8.55, -1.35], [8.4, -2.0], [7.4, -2.25], [6.5, -2.0], [6.05, -1.25]], stop: 10, face: [-0.35, 1], clip: 'idle' },
     { go: [[6.05, -1.25], [6.5, -2.0], [7.4, -2.25], [8.4, -2.0], [8.55, -1.35]], stop: 6, face: [-0.8, -0.6], clip: 'wave' }] },
 };
-export const START = {"Male_Adult_03":20.2,"Business_Female_02":30.6,"Female_Adult_08":7.8,"Delivery_Male_01":3.4,"Male_Adult_12":41.8,"Chef_Female_01":45};                               // filled by the timetable test
+export const START = {"Male_Adult_03":20.2,"Business_Female_02":35.0,"Female_Adult_08":7.8,"Delivery_Male_01":3.4,"Male_Adult_12":41.8,"Chef_Female_01":45};                               // filled by the timetable test
 export const DOG = { of: 'Male_Adult_12', side: -0.68, back: 0.05 };
 export const CAT = { speed: 0.32, every: 56, legs: [
   { go: [[3.15, -0.62], [3.15, -0.63]], stop: 16, face: [-0.6, -0.8], clip: 'sit' },

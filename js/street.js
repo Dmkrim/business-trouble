@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { GLTFLoader } from '../lib/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../lib/libs/meshopt_decoder.module.js';
-import { PEOPLE, PERIOD, START, CAT, plan, at, ground, stepGround } from './walks.js';
+import { PEOPLE, PERIOD, START, CAT, plan, at, ground, stepGround, flat } from './walks.js';
 
 const LIGHTS = ['sunrise', 'noon', 'sunset', 'night'];
 export let R; const S = new T.Scene(), cam = new T.PerspectiveCamera(50, 1.35, 3, 200), base = new T.PerspectiveCamera(50, 1.35, 3, 200);
@@ -12,7 +12,8 @@ const v3 = (x, y, z, o = new T.Vector3()) => o.set(x, z, -y);          // street
 // loading, with the number of bytes for the progress picture
 let onBytes = () => {};
 async function get(url, kind) {
-  const r = await fetch(url, /streets\//.test(url) ? { cache: 'no-cache' } : undefined);          // never an old street from the memory of the browser if (!r.ok) throw new Error(url + ' ' + r.status);
+  const r = await fetch(url, /streets\//.test(url) ? { cache: 'no-cache' } : undefined);   // never an old street from the memory of the browser
+  if (!r.ok) throw new Error(url + ' ' + r.status);
   const rd = r.body.getReader(), parts = [];
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); onBytes(value.length); }
   const b = new Blob(parts); return kind === 'json' ? JSON.parse(await b.text()) : kind === 'buf' ? b.arrayBuffer() : b;
@@ -40,18 +41,29 @@ vec3 CustomToneMapping( vec3 color ) {
 
 
 // ---------------------------------------------------------------- the street picture, with depth so people can walk behind things
-const bgU = { a: { value: null }, b: { value: null }, k: { value: 0 }, depth: { value: null }, mask: { value: null }, rect: { value: new T.Vector4(0, 0, 1, 1) }, time: { value: 0 }, wind: { value: 1 }, gloom: { value: 0 } };
+const bgU = { a: { value: null }, b: { value: null }, k: { value: 0 }, depth: { value: null }, mask: { value: null }, rect: { value: new T.Vector4(0, 0, 1, 1) }, time: { value: 0 }, wind: { value: 1 }, gloom: { value: 0 }, inv: { value: new T.Matrix4() }, px: { value: new T.Vector2(1 / 2560, 1 / 1900) }, curb: { value: 1 }, dark: { value: 0 } };
 const bg = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
   uniforms: bgU, toneMapped: false, depthFunc: T.AlwaysDepth,
   vertexShader: 'varying vec2 p; uniform vec4 rect; void main(){ p = rect.xy + uv * rect.zw; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
-  fragmentShader: `varying vec2 p; uniform sampler2D a, b, depth, mask; uniform float k, time, wind, gloom;
+  fragmentShader: `varying vec2 p; uniform sampler2D a, b, depth, mask; uniform float k, time, wind, gloom, curb, dark; uniform mat4 inv; uniform vec2 px;
+  vec3 at_( vec2 u ){ return mix( texture2D( a, u ).rgb, texture2D( b, u ).rgb, k ); }
   void main(){
     float m = texture2D( mask, p ).r; vec2 q = p;
     if ( m > 0.01 ) {                                                  // leaves move in the wind, trunks and houses do not
       float gust = 0.6 + 0.4 * sin( time * 0.45 + p.x * 9.0 );
       q += m * wind * gust * vec2( sin( time * 1.7 + p.y * 42.0 + p.x * 17.0 ) + 0.5 * sin( time * 3.1 + p.x * 90.0 ), 0.55 * sin( time * 2.2 + p.x * 60.0 + p.y * 25.0 ) ) * vec2( 0.0016, 0.0011 );
     }
-    vec3 c = mix( texture2D( a, q ).rgb, texture2D( b, q ).rgb, k ); float gr = dot( c, vec3( 0.3, 0.6, 0.1 ) ); vec4 d = texture2D( depth, q ); vec3 g = mix( vec3( gr ), c, 0.45 ) * vec3( 0.50, 0.56, 0.66 ); g = mix( g, vec3( 0.20, 0.23, 0.27 ) * ( 0.35 + 0.9 * gr ) + 0.03 * sin( p.x * 9.0 + p.y * 14.0 + time * 0.25 ) * gr, smoothstep( 0.97, 0.995, d.r ) ); gl_FragColor = vec4( mix( c, g, gloom ), 1.0 );
+    vec3 c = mix( texture2D( a, q ).rgb, texture2D( b, q ).rgb, k ); vec4 d = texture2D( depth, q );
+    if ( gloom > 0.01 ) {                                              // rain: cool light, clear edges, a bright cloudy sky and a wet shining curb
+      vec2 e = max( px * 1.6, fwidth( p ) * 1.2 ); vec3 soft = ( at_( q + vec2( e.x, 0.0 ) ) + at_( q - vec2( e.x, 0.0 ) ) + at_( q + vec2( 0.0, e.y ) ) + at_( q - vec2( 0.0, e.y ) ) ) * 0.25;
+      vec3 s = clamp( c + ( c - soft ) * 0.6, 0.0, 1.0 ); float gr = dot( s, vec3( 0.3, 0.6, 0.1 ) ); vec3 g = mix( vec3( gr ), s, 0.68 ); g = ( g + 0.10 * g * ( 1.0 - g ) ) * vec3( 0.78, 0.85, 0.96 );
+      float sky = smoothstep( 0.97, 0.995, d.r ); g = mix( g, vec3( 0.47, 0.53, 0.61 ) * ( 0.80 + 0.22 * gr ) + 0.03 * sin( p.x * 9.0 + p.y * 14.0 + time * 0.25 ), sky );
+      float dz = ( d.r * 255.0 * 256.0 + d.g * 255.0 ) / 65535.0; vec4 w = inv * vec4( q * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0 ); w /= w.w; float y = -w.z, aa = max( fwidth( y ) * 0.9, 0.012 );
+      if ( curb > 0.5 && sky < 0.01 && w.y < 0.22 ) { float l = smoothstep( 0.075 + aa, 0.075, abs( y + 4.075 ) ) + 0.7 * smoothstep( 0.075 + aa, 0.075, abs( y + 11.08 ) ); g += l * vec3( 0.20, 0.24, 0.29 ); if ( y < -4.2 && y > -11.0 ) g *= 0.88 + 0.10 * sin( y * 3.0 + w.x * 0.7 ) * gr; }
+      c = mix( c, g, gloom );
+    }
+    if ( dark > 0.01 ) { float gr = dot( c, vec3( 0.3, 0.6, 0.1 ) ); c = mix( c, mix( vec3( gr ), c, 0.4 ) * vec3( 0.36, 0.44, 0.62 ), dark ); }   // no electricity
+    gl_FragColor = vec4( c, 1.0 );
     gl_FragDepth = min( 1.0, ( d.r * 255.0 * 256.0 + d.g * 255.0 ) / 65535.0 + 0.00035 );
   }`
 }));
@@ -68,11 +80,11 @@ let gloom = 0, windNow = 1; let L, now = 'noon', from = 'noon', mixT = 1, vis;
 const st = { dir: new T.Vector3(), col: new T.Color(), sh: Array.from({ length: 9 }, () => new T.Vector3()) };
 function applyLight(k) {
   const A = L.lights[from], B = L.lights[now];
-  v3(...A.dir, st.dir).lerp(v3(...B.dir, new T.Vector3()), k).normalize(); sun.position.copy(st.dir).multiplyScalar(42).add(sun.target.position);
+  v3(...A.dir, st.dir).lerp(v3(...B.dir, new T.Vector3()), k).normalize(); sun.position.copy(st.dir).multiplyScalar(flat.on ? 60 : 42).add(sun.target.position);
   sun.color.setRGB(...A.sun.map((v, i) => lerp(v, B.sun[i], k))); sun.intensity = 1 - 0.85 * gloom;
   for (let i = 0; i < 9; i++) probe.sh.coefficients[i].set(...A.sh[i].map((v, c) => lerp(v, B.sh[i][c], k)));
-  lamps.forEach((l, i) => l.intensity = lampSpots[i][3] * Math.max(lerp(A.lamps, B.lamps, k), gloom * 0.4) * (l.on ?? 1) + (l.extra || 0));
-  R.toneMappingExposure = ( 1 - 0.62 * gloom ) * 2 ** lerp(A.exp, B.exp, k); shadowMat.uniforms.power.value = lerp(A.shadow, B.shadow, k); blobK = lerp(A.blob, B.blob, k);
+  lamps.forEach((l, i) => l.intensity = ( 1 - dark ) * (L.poles ? L.poles[i][3] : lampSpots[i][3]) * Math.max(lerp(A.lamps, B.lamps, k), gloom * 0.4) * (l.on ?? 1) + (l.extra || 0));
+  R.toneMappingExposure = ( 1 - 0.40 * gloom ) * ( 1 - 0.5 * dark ) * 2 ** lerp(A.exp, B.exp, k); shadowMat.uniforms.power.value = lerp(A.shadow, B.shadow, k); blobK = lerp(A.blob, B.blob, k);
 }
 function sunAt(name, x, y, layer) {                                    // how much direct sun reaches this place (0..1)
   const o = L.vis, X = Math.min(o.w - 1, Math.max(0, Math.round((x - o.x) / o.s))), Y = Math.min(o.h - 1, Math.max(0, Math.round((y - o.y) / o.s)));
@@ -96,16 +108,18 @@ let blobK = 0.5; const shadowMat = new T.ShaderMaterial({
   varying vec2 vu; uniform sampler2D va; uniform float power, k; uniform vec3 wa, wb;
   void main(){ vec3 v = texture2D( va, vu ).rgb; float lit = mix( dot( v, wa ), dot( v, wb ), k ); gl_FragColor = vec4( 0.015, 0.018, 0.03, power * lit * ( 1.0 - getShadowMask() ) ); }`
 });
-let grounded = false;
+let grounded = null, plain = null;
 function makeGround() {
-  if (grounded) return; grounded = true;
+  if (plain) plain.visible = flat.on; if (grounded) grounded.visible = !flat.on;
+  if (flat.on) { if (plain) return; const o = L.vis, w = o.w * o.s, h = o.h * o.s; plain = new T.Mesh(new T.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(o.x + w / 2, 0.012, -o.y - h / 2), shadowMat); shadowMat.side = T.DoubleSide; plain.receiveShadow = true; plain.renderOrder = -5; plain.frustumCulled = false; S.add(plain); return; }
+  if (grounded) return;
   const xs = [], ys = [], P = [], U = [], I = [], o = L.vis;
   for (let x = -8; x <= 40; x += 0.4) xs.push(+x.toFixed(2)); xs.push(-3, -2, 2.4, 3.4); xs.sort((a, b) => a - b);
   for (const [a, b, s] of [[0, -3.2, 0.4], [-3.3, -3.99, 0.115], [-4.0, -4.14, 0.14], [-4.152, -4.3, 0.074], [-4.4, -11, 0.4], [-11.16, -14.5, 0.8]]) for (let y = a; y >= b - 1e-6; y -= s) ys.push(+y.toFixed(3));
   for (const y of ys) for (const x of xs) { P.push(x, ground(x, y), -y); U.push((x - o.x) / (o.w * o.s), (y - o.y) / (o.h * o.s)); }
   for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) { const a = j * xs.length + i, b = a + 1, c = a + xs.length, d = c + 1; I.push(a, b, c, b, d, c); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I);
-  const m = new T.Mesh(g, shadowMat); shadowMat.side = T.DoubleSide; m.receiveShadow = true; m.renderOrder = -5; m.frustumCulled = false; S.add(m);
+  const m = new T.Mesh(g, shadowMat); shadowMat.side = T.DoubleSide; m.receiveShadow = true; m.renderOrder = -5; m.frustumCulled = false; S.add(m); grounded = m;
 }
 // soft dark spot where a shoe or a paw touches the ground
 const spot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
@@ -120,7 +134,7 @@ function tune(mat, u) {                                                // each p
   mat.onBeforeCompile = s => { s.uniforms.uSun = u; s.fragmentShader = 'uniform float uSun;\n' + s.fragmentShader.replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= uSun;')); };
   mat.customProgramCacheKey = () => 'sun';
 }
-const raw = {}, HOMES = { Female_Adult_17: 'streets/beach/', Female_Adult_03: 'streets/beach/', Male_Adult_04: 'streets/online/', Male_Adult_14: 'streets/online/', buoy: 'streets/beach/', chest: 'streets/beach/' }, load = file => raw[file] ||= get((HOMES[file] || 'models/') + file + '.glb', 'buf').then(b => loader.parseAsync(b, ''));
+const raw = {}, HOMES = { Female_Adult_17: 'streets/beach/', Female_Adult_03: 'streets/beach/', Male_Adult_04: 'streets/online/', Male_Adult_14: 'streets/online/', buoy: 'streets/beach/', chest: 'streets/beach/', Business_Male_01: 'streets/parking/', Business_Male_05: 'streets/parking/', Construction_Male_07: 'streets/parking/', Construction_Male_08: 'streets/parking/', car_suv: 'streets/parking/', car_saloon: 'streets/parking/', car_fast: 'streets/parking/', car_pickup: 'streets/parking/', car_sport: 'streets/parking/', car_taxi: 'streets/parking/' }, load = file => raw[file] ||= get((HOMES[file] || 'models/') + file + '.glb', 'buf').then(b => loader.parseAsync(b, ''));
 function copy(src) {                                                   // a second person with the same pictures, but with his own bones
   const c = src.clone(), A = [], B = []; src.traverse(x => A.push(x)); c.traverse(x => B.push(x)); const m = new Map(A.map((x, i) => [x, B[i]]));
   A.forEach((x, i) => { if (x.isMesh) B[i].material = x.material.clone(); if (x.isSkinnedMesh) { B[i].skeleton = new T.Skeleton(x.skeleton.bones.map(b => m.get(b)), x.skeleton.boneInverses); B[i].bindMatrix.copy(x.bindMatrix); B[i].bindMatrixInverse.copy(x.bindMatrixInverse); } if (x.morphTargetInfluences) B[i].morphTargetInfluences = x.morphTargetInfluences.slice(); }); return c;
@@ -131,7 +145,7 @@ async function actor(file, opt) {
   const g = await load(file), mv = opt.kind === 'person' ? await load('moves') : null, o = copy(g.scene), u = { value: 1 }, faces = [], fur = opt.thief ? FURS[cats++ % FURS.length] : null;
   const ani = Math.min(8, R.capabilities.getMaxAnisotropy());
   o.traverse(m => {
-    if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; const q = m.material; if (fur && /Fur/.test(q.name)) dye(q, u, fur); else tune(q, u);
+    if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; const q = m.material; if (fur && /Fur/.test(q.name)) dye(q, u, fur); else if (opt.coat && !/eye|tongue|teeth/i.test(q.name)) dye(q, u, opt.coat); else tune(q, u);
     for (const k of ['map', 'normalMap']) if (q[k]) q[k].anisotropy = ani;
     if (q.transparent || q.alphaTest) { q.transparent = false; q.alphaTest = 0.4; q.alphaToCoverage = true; q.side = T.DoubleSide; }
     if (/Whisker/.test(q.name)) m.visible = false;
@@ -197,7 +211,7 @@ const OFF = { hidden: true, x: 60, y: -2, v: 0, dir: [1, 0], clip: 'idle' };
 const RUN = { run: 2.85, run_m: 2.88, run_f: 2.77, run_x: 3.5, run_y: 2.24, run_z: 5.84 };
 function place(A) { return !A.mode ? OFF : A.mode === 'free' ? A.f : A.mode === 'plan' ? at(A.plan, clock + A.start) : at(A.script, clock - A.t0); }
 function update(A, dt) {
-  A.dt = dt; const p = place(A), show = !p.hidden && p.x < 43 && p.x > -8.7; A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
+  A.dt = dt; const p = place(A), show = !p.hidden && (flat.on ? p.x < 46 && p.x > -16 : p.x < 43 && p.x > -8.7); A.pos = p; A.h.visible = show; A.under.visible = show; for (const f of A.feet) f.spot.visible = show; if (!show) { A.shown = false; return; }
   const target = Math.atan2(p.dir[0], -p.dir[1]);
   if (!A.shown) { A.ang = target; A.angV = 0; A.px = p.x; A.py = p.y; for (const k of ['w', 'feel', 'gap', 'goal']) A[k] = k === 'w' ? {} : null; }
   A.goal = A.ang + angleTo(A.ang, target); glide(A, 'ang', A.goal, p.turn || (p.v > 0.05 ? 9 : 6.5), dt, p.turn ? 14 : 3.4); const turning = p.v < 0.05 ? Math.min(1, Math.abs(A.angV) / 1.2) : 0;
@@ -209,11 +223,14 @@ function update(A, dt) {
   let sum = 0; for (const n in A.act) sum += Math.max(0, A.w[n]); for (const n in A.act) { const q = A.act[n], w = Math.max(0, A.w[n]) / (sum || 1); if (w > 0.002) { if (!q.isRunning()) q.play(); q.setEffectiveWeight(w); } else if (q.isRunning()) { const t = q.time; q.stop(); q.time = t; } }
   if (A.act.walk) A.act.walk.setEffectiveTimeScale(Math.max(0.35 + 0.5 * turning, A.v / A.speed)); if (gait !== 'walk') A.act[gait].setEffectiveTimeScale(p.kick || Math.max(0.5, A.v / rv)); for (const b of A.touch) b.bone.quaternion.copy(b.clean); A.mx.update(dt); for (const b of A.touch) b.clean.copy(b.bone.quaternion);
   const gy = stepGround(p.x, p.y); v3(p.x, p.y, gy, A.h.position); A.h.rotation.set(0, A.ang, 0);
-  if (A.big) A.h.scale.setScalar(A.big);
+  if (A.big || flat.on) A.h.scale.setScalar((A.big || 1) * (flat.on ? 1.15 : 1));
   pose(A, p, dt);
   if (p.z > 0.01 || p.tilt) {                                           // in the air: turn around the middle of the body
     const mid = (A.kind === 'person' ? 0.92 : 0.36) * (A.big || 1), low = A.kind === 'person' ? Math.abs(Math.sin(p.tilt || 0)) * 0.72 : 0; A.h.rotation.set(p.tilt || 0, A.ang, 0, 'YXZ'); Va.set(0, mid, 0).applyEuler(A.h.rotation); A.h.position.set(p.x - Va.x, gy + (p.z || 0) + mid - Va.y - low * (A.big || 1), -p.y - Va.z);
     for (const f of A.feet) f.spot.visible = false; A.under.position.set(p.x, gy + 0.004, -p.y); A.under.material.opacity = blobK * Math.max(0.12, 0.7 - 0.35 * (p.z || 0)); A.u.value = sunAt(now, p.x, p.y, 1); A.gap = null; return;
+  }
+  if (flat.on) {                                                        // from above: flat ground, small people. The shoes need no planting
+    for (const f of A.feet) f.spot.visible = false; A.under.position.set(p.x, 0.02, -p.y); A.under.rotation.y = A.ang; A.under.material.opacity = blobK * 0.75; const u = lerp(sunAt(from, p.x, p.y, 1), sunAt(now, p.x, p.y, 1), mixT); A.u.value = dt ? lerp(A.u.value, u, 1 - Math.exp(-dt * 8)) : u; return;
   }
   if (A.tail && A.w.sit > 0.01) { A.o.updateWorldMatrix(true, true); rotateWorld(A.tail, Q.setFromAxisAngle(Va.set(Math.cos(A.ang), 0, -Math.sin(A.ang)), 0.66 * A.w.sit)); }
   // head turns, blinking, a small smile
@@ -248,7 +265,8 @@ function leaves(dt, t) { Lf.forEach((l, i) => { l.t += dt; if (l.t > 11 || !l.on
 // ---------------------------------------------------------------- the cast: loaded when needed, hidden when free
 const SPEED = { Male_Adult_03: 0.821, Business_Female_02: 0.9347, Female_Adult_08: 1.322, Delivery_Male_01: 1.3484, Male_Adult_12: 1.0117, Chef_Female_01: 1.2138, Female_Adult_12: 1.5305, Male_Adult_17: 1.4954, Business_Male_04: 1.3484, Male_Adult_20: 1.0117, Male_Adult_06: 1.3484, Male_Adult_09: 1.4954, Male_Adult_16: 1.0117, Male_Adult_10: 1.3484, Female_Adult_04: 1.322, Male_Adult_11: 1.0117, Security_Female_01: 1.2138, Security_Male_01: 1.0117, Construction_Female_01: 1.322, Gardener_Male_01: 1.0117, Male_Adult_01: 1.3484, Female_Adult_05: 0.9347, Shield: 0.625, Goose: 0.4, Cat: 0.17, Female_Adult_11: 1.322, Wood_Male_01: 1.0117, Female_Adult_01: 1.322, Male_Adult_13: 1.3484, Male_Adult_02: 1.0117, Female_Adult_17: 1.322, Female_Adult_03: 1.322, Male_Adult_04: 1.3484, Male_Adult_14: 1.0117 };
 const cast = {};
-export function call(file) { return cast[file] ||= actor(file, { kind: file === 'Shield' ? 'dog' : file === 'Cat' ? 'cat' : 'person', speed: SPEED[file] }).then(A => (A.name = file, A)); }
+const COATS = { Luna: [1.35, 1.22, 1.02], Rex: [0.30, 0.31, 0.36], Bruno: [0.62, 0.34, 0.2] };   // three more dogs: cream, black and chocolate
+export function call(file) { return cast[file] ||= actor(COATS[file] ? 'Shield' : file, { coat: COATS[file], kind: file === 'Shield' || COATS[file] ? 'dog' : file === 'Cat' ? 'cat' : 'person', speed: SPEED[COATS[file] ? 'Shield' : file] || 1.2 }).then(A => (A.name = file, A)); }
 export function stand(A, x, y, face = [-0.6, -0.8], clip = 'idle') { A.mode = 'script'; A.run = false; A.t0 = clock; A.script = plan({ speed: 1, once: 1, legs: [{ go: [[x, y], [x, y - 0.01]], stop: 1e6, face, clip }] }); }
 export function walk(A, pts, { face = [-0.6, -0.8], clip = 'idle', speed, run = false, gone = false } = {}) {
   const here = A.mode && A.pos && !A.pos.hidden && A.h.visible, moving = here && A.pos.v > 0.1; if (here) pts = [[A.pos.x, A.pos.y], ...pts.filter((p, i) => i || Math.hypot(p[0] - A.pos.x, p[1] - A.pos.y) > 0.05)];
@@ -258,10 +276,12 @@ export function walk(A, pts, { face = [-0.6, -0.8], clip = 'idle', speed, run = 
 export const free = A => { if (A) { A.mode = null; A.shown = false; A.pose = null; A.big = 0; A.h.scale.setScalar(1); A.look = 0; } };
 // free movement for the action: action.js writes the place, the speed and the direction into A.f
 export function hold(A, x, y, dir = [0, -1]) { A.mode = 'free'; A.f = { x, y, z: 0, tilt: 0, v: 0, dir, clip: 'idle', turn: 16 }; A.pose = { push: 0, wind: 0, up: 0, carry: 0, work: 0, serve: 0, film: 0, flap: 0 }; A.run = false; return A; }
-const spare = {}; export async function spawn(file) { const L_ = spare[file] ||= []; let A = L_.find(a => !a.mode && !a.busy); if (!A) { A = await actor(file, { kind: file === 'Cat' ? 'cat' : 'person', thief: true, speed: SPEED[file] }); A.name = file; L_.push(A); } A.busy = true; return A; }
+const spare = {}; export async function spawn(file) { const L_ = spare[file] ||= []; let A = L_.find(a => !a.mode && !a.busy); if (!A) { A = await actor(file, { kind: file === 'Cat' ? 'cat' : 'person', thief: true, speed: SPEED[file] || 1.2 }); A.name = file; L_.push(A); } A.busy = true; return A; }
 export function release(A) { A.busy = false; free(A); }
 export const slowSun = () => sun.color.r;
-export function crowd(on) { for (const f of ['Male_Adult_03', 'Business_Female_02']) call(f).then(A => { if (on) { A.mode = 'plan'; A.plan ||= plan(PEOPLE[f]); A.start = START[f] || 0; } else free(A); }); call('Cat').then(A => { A.mode = on ? 'plan' : null; A.plan ||= plan(CAT); A.start = 3; }); }
+let dark = 0, darkTo = 0; export const blackout = v => { darkTo = v ? 1 : 0; };
+export const siteOn = () => flat.on;
+export function crowd(on) { on = on && !flat.on; for (const f of ['Male_Adult_03', 'Business_Female_02']) call(f).then(A => { if (on) { A.mode = 'plan'; A.plan ||= plan(PEOPLE[f]); A.start = START[f] || 0; } else free(A); }); call('Cat').then(A => { A.mode = on ? 'plan' : null; A.plan ||= plan(CAT); A.start = 3; }); }
 
 // ---------------------------------------------------------------- vans and things that stand on the street
 let shine; function reflection() { if (shine) return shine; const s = new T.Scene(), g = new T.SphereGeometry(10, 24, 16), c = [], p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10; const k = y > 0 ? [0.55 + 0.5 * y, 0.62 + 0.55 * y, 0.75 + 0.75 * y] : [0.16, 0.14, 0.12]; c.push(...k); } g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); s.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide }))); const pm = new T.PMREMGenerator(R); shine = pm.fromScene(s, 0.03).texture; pm.dispose(); return shine; }
@@ -298,9 +318,9 @@ export async function showCard(id, place, on) {
   else return;
   if (on && !p.h.visible) p.pop = 0.001; p.h.visible = on;
 }
-export function clearCards() { for (const k in props) { props[k].h.visible = false; if (props[k].glow) props[k].glow.visible = false; if (props[k].led) props[k].led.visible = false; } lamps.forEach((l, i) => { l.extra = 0; v3(...lampSpots[i].slice(0, 3), l.position); }); shutters(0); for (const f of ['Security_Female_01', 'Security_Male_01', 'Construction_Female_01']) cast[f]?.then(free); vans.van2?.then(V => V.mode = null); vans.van?.then(V => V.mode = null); }
+export function clearCards() { for (const k in props) { props[k].h.visible = false; if (props[k].glow) props[k].glow.visible = false; if (props[k].led) props[k].led.visible = false; } lamps.forEach((l, i) => { l.extra = 0; v3(...(L.poles ? L.poles[i] : lampSpots[i]).slice(0, 3), l.position); }); shutters(0); for (const f of ['Security_Female_01', 'Security_Male_01', 'Construction_Female_01']) cast[f]?.then(free); vans.van2?.then(V => V.mode = null); vans.van?.then(V => V.mode = null); }
 // sacks, boxes and coins that lie on the street during the action
-const loose = { sack: [], boxes: [], croissant: [], coin: [], tyre: [], phone: [], fire: [], ext: [], parasol: [], ball: [], chute: [], buoy: [], chest: [] };
+const loose = { sack: [], boxes: [], croissant: [], coin: [], tyre: [], phone: [], fire: [], ext: [], parasol: [], ball: [], chute: [], buoy: [], chest: [], bouquet: [] };
 export const floor = (x, y) => ground(x, y);
 export const yawOf = (x, y) => Math.atan2(cam.position.x - x, cam.position.z + y);
 export function handOf(A) { const a = A.arms?.find(a => a.s < 0); if (!a) return null; a.h.getWorldPosition(Hv); return [Hv.x, -Hv.z, Hv.y]; } const Hv = new T.Vector3();
@@ -317,10 +337,10 @@ export async function item(kind) {
     else if (kind === 'fire') { const m = new T.Mesh(new T.PlaneGeometry(1.15, 1.7).translate(0, 0.83, 0), new T.ShaderMaterial({ uniforms: { t: { value: 0 }, s: { value: Math.random() * 50 } }, vertexShader: 'varying vec2 p; void main(){ p = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: FLAME, transparent: true, depthWrite: false, toneMapped: false, premultipliedAlpha: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor })); m.onBeforeRender = () => { m.material.uniforms.t.value = clock; }; const g = sprite(0xff6a1a, 3.2); g.position.set(0, 0.45, 0.05); g.material.opacity = 0.5; h.add(m, g); }
     else if (makers[kind]) base = await makers[kind](h, u);
     else { const g = await load(kind); const o = g.scene.clone(); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.castShadow = true; tune(m.material, u); } }); base = kind === 'boxes' ? 0.62 : kind === 'tyre' ? 1.15 : kind === 'ext' ? 0.9 : 2.1; h.add(o); }
-    S.add(h); p = { kind, h, u, base, under: makeSpot(...(kind === 'coin' ? [0.3, 0.3] : kind === 'ball' ? [1.9, 1.9] : kind === 'parasol' ? [0.8, 1.9] : [0.7, 0.7])) }; loose[kind].push(p); } p.on = true; p.x = p.y = 0; p.z = 0; p.ry = 0; p.rx = 0; p.k = 1; return p;
+    S.add(h); p = { kind, h, u, base, under: makeSpot(...(kind === 'coin' ? [0.3, 0.3] : kind === 'ball' ? [1.9, 1.9] : kind === 'parasol' ? [0.8, 1.9] : kind === 'bouquet' ? [0.45, 0.45] : [0.7, 0.7])) }; loose[kind].push(p); } p.on = true; p.x = p.y = 0; p.z = 0; p.ry = 0; p.rx = 0; p.k = 1; return p;
 }
 export const makers = {}, hooks = [];                                   // wow.js adds its own things here
-export const kit = { tune, spot: makeSpot, sprite, puff: o => smoke?.add(o), spark: o => sparks?.add(o), sun: (x, y) => sunAt(now, x, y, 1), light: () => ({ lum: 0.30 + 0.62 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.55), dir: st.dir }), async model(file, u) { const g = await load(file), o = g.scene.clone(); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.castShadow = m.receiveShadow = true; m.material.metalness = Math.min(0.2, m.material.metalness); tune(m.material, u); } }); return o; } };
+export const kit = { raw: f => load(f), env: () => reflection(), shiny, tune, spot: makeSpot, sprite, puff: o => smoke?.add(o), spark: o => sparks?.add(o), sun: (x, y) => sunAt(now, x, y, 1), light: () => ({ lum: 0.30 + 0.62 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.55), dir: st.dir }), async model(file, u) { const g = await load(file), o = g.scene.clone(); o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.castShadow = m.receiveShadow = true; m.material.metalness = Math.min(0.2, m.material.metalness); tune(m.material, u); } }); return o; } };
 export const drop = p => { p.on = p.held = false; p.h.visible = p.under.visible = false; };
 function items() { for (const k in loose) for (const p of loose[k]) { p.h.visible = p.under.visible = p.on; if (!p.on) continue; const g = ground(p.x, p.y); v3(p.x, p.y, g + p.z, p.h.position); p.q ? p.h.quaternion.copy(p.q) : p.h.rotation.set(p.rx, p.ry, 0, 'YXZ'); p.h.scale.setScalar(p.base * p.k); p.under.position.set(p.x, g + 0.004, -p.y); p.under.material.opacity = blobK * Math.max(0.1, 0.8 - p.z * 0.5); p.u.value = sunAt(now, p.x, p.y, 1); } }
 let zoneM; export function zone(x, y, r, on) { if (!zoneM) { zoneM = new T.Group(); const mat = o => new T.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: o, depthWrite: false, toneMapped: false }); const a = new T.Mesh(new T.RingGeometry(0.965, 1, 72).rotateX(-Math.PI / 2), mat(0.75)), b = new T.Mesh(new T.CircleGeometry(0.965, 72).rotateX(-Math.PI / 2), mat(0.09)); a.renderOrder = b.renderOrder = -3; zoneM.add(a, b); S.add(zoneM); } zoneM.visible = !!on; if (on) { v3(x, y, ground(x, -3) + 0.03, zoneM.position); zoneM.scale.setScalar(r * (1 + 0.015 * Math.sin(clock * 3))); } }
@@ -343,17 +363,17 @@ let smoke, sparks; const fx = { smoke: 0 };
 export const setSmoke = v => fx.smoke = v;
 export function burst(x, y, z, kind = 'gold', n = 24) { const C = { gold: [1, 0.72, 0.2], orange: [1, 0.4, 0.08], green: [0.3, 1, 0.45] }[kind]; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 0.8 + Math.random() * 1.8; sparks.add({ x, y, z, vx: Math.cos(a) * v * 0.7, vy: Math.sin(a) * v * 0.5, vz: 1 + Math.random() * 2.2, g: 5, life: 0.7 + Math.random() * 0.7, s0: 0.13, s1: 0.03, c: C }); } }
 // rain and storm light on top of the picture
-const rain = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { t: { value: 0 }, k: { value: 0 }, a: { value: 0.6 }, f: { value: 0 } }, vertexShader: 'varying vec2 p; void main(){ p = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
-  fragmentShader: `varying vec2 p; uniform float t, k, a, f; float h( vec2 q ){ return fract( sin( dot( q, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
-  float layer( vec2 u, float s, float v ){ u.x += u.y * 0.16; u *= vec2( s * a, s * 0.09 ); float c = floor( u.x ); u.y += t * v + h( vec2( c, s ) ) * 20.0; float r = floor( u.y ), x = fract( u.x ) - 0.5, y = fract( u.y ); float on = step( 0.72, h( vec2( c, r ) + s ) ); return on * smoothstep( 0.10, 0.0, abs( x + ( h( vec2( r, c ) ) - 0.5 ) * 0.6 ) ) * smoothstep( 0.0, 0.5, y ) * smoothstep( 1.0, 0.75, y ); }
-  void main(){ float r = layer( p, 60.0, 9.0 ) * 0.34 + layer( p + 0.3, 95.0, 11.0 ) * 0.22 + layer( p + 0.7, 150.0, 13.0 ) * 0.13; gl_FragColor = vec4( vec3( 0.80, 0.87, 0.95 ), r * k ); gl_FragColor = mix( gl_FragColor, vec4( 0.9, 0.95, 1.0, 1.0 ), f * 0.32 ); }` }));
+const rain = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { t: { value: 0 }, k: { value: 0 }, a: { value: 0.6 }, f: { value: 0 }, far: { value: 0 } }, vertexShader: 'varying vec2 p; void main(){ p = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+  fragmentShader: `varying vec2 p; uniform float t, k, a, f, far; float h( vec2 q ){ return fract( sin( dot( q, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
+  float layer( vec2 u, float s, float v ){ s *= 1.0 + 0.7 * far; u.x += u.y * 0.16; u *= vec2( s * a, s * 0.09 ); float c = floor( u.x ); u.y += t * v + h( vec2( c, s ) ) * 20.0; float r = floor( u.y ), x = fract( u.x ) - 0.5, y = fract( u.y ); float on = step( 0.72, h( vec2( c, r ) + s ) ); return on * smoothstep( 0.10, 0.0, abs( x + ( h( vec2( r, c ) ) - 0.5 ) * 0.6 ) ) * smoothstep( 0.0, 0.5, y ) * smoothstep( 1.0, 0.75, y ); }
+  void main(){ float r = layer( p, 60.0, 9.0 ) * 0.34 + layer( p + 0.3, 95.0, 11.0 ) * 0.22 + layer( p + 0.7, 150.0, 13.0 ) * 0.13; gl_FragColor = vec4( vec3( 0.84, 0.90, 0.97 ), r * k * ( 1.0 - 0.55 * far ) ); gl_FragColor = mix( gl_FragColor, vec4( 0.9, 0.95, 1.0, 1.0 ), f * 0.32 ); }` }));
 rain.frustumCulled = false; rain.renderOrder = 50; rain.visible = false; S.add(rain); let stormTo = 0, stormV = 0, flash = 0;
 export const storm = v => { stormTo = v; }; export const lightning = () => { flash = 1; };
 
 // ---------------------------------------------------------------- which part of the picture is on the screen
 let AR = 1.347, PW = 2560, PH = 1900; export const view = { cx: 0.5, cy: 0.5, z: 1, tx: 0.5, ty: 0.5, tz: 1, a: 0.6, u: 1, ox: 0, oy: 0 }; let lastLook = 'street', wide = null; export const isWide = () => !!wide; let quality = Math.min(2, globalThis.devicePixelRatio || 1), canvas; export const speed = { fps: 60, low: 999 };
-const TALL = { street: [0.505, 0.5, 1.12], shop: [0.51, 0.45, 2.0], action: [0.57, 0.375, 1.75], plan: [0.555, 0.43, 1.25], right: [0.64, 0.46, 1.9], left: [0.42, 0.37, 1.9] }, WIDE = { street: [0.5, 0.47, 1.05], shop: [0.52, 0.45, 2.1], action: [0.57, 0.42, 1.62], plan: [0.54, 0.43, 1.35], right: [0.64, 0.45, 1.9], left: [0.42, 0.38, 1.9] };
-export function look(name, now_) { lastLook = name; [view.tx, view.ty, view.tz] = (wide ? WIDE : TALL)[name]; view.ox = view.oy = 0; if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = zoomNow(); } }
+const TALL = { street: [0.505, 0.5, 1.12], shop: [0.51, 0.45, 2.0], action: [0.57, 0.375, 1.75], plan: [0.555, 0.43, 1.25], right: [0.64, 0.46, 1.9], left: [0.42, 0.37, 1.9] }, WIDE = { street: [0.5, 0.47, 1.05], shop: [0.52, 0.45, 2.1], action: [0.57, 0.42, 1.62], plan: [0.54, 0.43, 1.35], right: [0.64, 0.45, 1.9], left: [0.42, 0.38, 1.9] }, SITE = { street: [0.5, 0.5, 1.0], shop: [0.5, 0.5, 1.15], action: [0.5, 0.5, 1.0], plan: [0.5, 0.5, 1.0] };
+export function look(name, now_) { lastLook = name; [view.tx, view.ty, view.tz] = (flat.on ? SITE : wide ? WIDE : TALL)[name] || SITE.street; view.ox = view.oy = 0; if (now_) { view.cx = view.tx; view.cy = view.ty; view.z = zoomNow(); } }
 // zoom: u is the wish of the player. 1 = normal. The picture is never smaller than the screen.
 const ZMAX = 4.2, zoomNow = () => T.MathUtils.clamp(view.tz * (view.follow ? 1 : view.u), 1, ZMAX);
 export function zoom(f, set) { view.u = T.MathUtils.clamp(set ?? T.MathUtils.clamp(view.tz * view.u, 1, ZMAX) * f / view.tz, 0.4, 2.6); return view.u; }
@@ -376,7 +396,7 @@ export function setLight(n, quick) { if (n === now && !quick) return; from = qui
 function useLight() { bgU.a.value = pics[from]; bgU.b.value = pics[now]; const e = i => new T.Vector3(i === 0, i === 1, i === 2); shadowMat.uniforms.wa.value.copy(e(LIGHTS.indexOf(from))); shadowMat.uniforms.wb.value.copy(e(LIGHTS.indexOf(now))); }
 let run = 0; export const wallTime = () => run;
 export function step(dt) {
-  run += dt; clock += dt; stormV = lerp(stormV, stormTo, 1 - Math.exp(-dt * 1.4)); gloom = stormV * 0.95; flash = Math.max(0, flash - dt * 1.8); windNow = 1 + stormV * 5.5; bgU.time.value += dt * (1 + stormV * 0.9); bgU.wind.value = windNow; bgU.gloom.value = gloom; rain.visible = stormV > 0.02; rain.material.uniforms.t.value = run; rain.material.uniforms.k.value = stormV; rain.material.uniforms.a.value = view.a; rain.material.uniforms.f.value = flash;
+  run += dt; clock += dt; stormV = lerp(stormV, stormTo, 1 - Math.exp(-dt * 1.4)); gloom = stormV * 0.95; flash = Math.max(0, flash - dt * 1.8); windNow = 1 + stormV * 5.5; bgU.time.value += dt * (1 + stormV * 0.9); bgU.wind.value = windNow; bgU.gloom.value = gloom; dark += (darkTo - dark) * (1 - Math.exp(-dt * 7)); bgU.dark.value = dark; rain.visible = stormV > 0.02; rain.material.uniforms.t.value = run; rain.material.uniforms.k.value = stormV; rain.material.uniforms.a.value = view.a; rain.material.uniforms.f.value = flash; rain.material.uniforms.far.value = view.r ? T.MathUtils.clamp((view.r[3] - 0.4) / 0.45, 0, 1) : 0;
   if (mixT < 1) mixT = Math.min(1, mixT + dt / 3); const k = mixT * mixT * (3 - 2 * mixT); bgU.k.value = k; shadowMat.uniforms.k.value = k; applyLight(k);
   const lum = 0.35 + 0.65 * Math.min(1, sun.color.r / 5) * (1 - gloom * 0.6); for (const m of shiny) m.envMapIntensity = lum;
   for (const A of actors) update(A, dt); for (const V of things) updateVan(V, dt); leaves(dt, run);
@@ -399,12 +419,12 @@ export async function open(canvas_, progress) {
 }
 const streets = {}; export let shopNow = null;
 export async function loadStreet(id, bytes) {
-  onBytes = bytes || (() => {}); if (!streets[id]) { const dir = 'streets/' + id + '/'; const s = { L: await get(dir + 'street.json', 'json') }; const own = Object.keys(HOMES).filter(f => HOMES[f] === dir).map(load), [d, m, sunBin, ...p] = await Promise.all([picture(dir + 'depth.png', T.NearestFilter), picture(dir + 'leaves.webp'), get(s.L.sun ? dir + 'sun.bin' : 'streets/sun.bin', 'buf'), ...LIGHTS.filter(k => s.L.lights[k]).map(k => picture(dir + k + '.webp'))]); Object.assign(s, { d, m, vis: new Uint8Array(sunBin), pics: Object.fromEntries(LIGHTS.filter(k => s.L.lights[k]).map((k, i) => [k, p[i]])) }); await Promise.all(own); if (!s.pics.night) { s.pics.night = s.pics.sunset; s.L.lights.night = s.L.lights.sunset; } streets[id] = s; }
+  onBytes = bytes || (() => {}); if (!streets[id]) { const dir = 'streets/' + id + '/'; const s = { L: await get(dir + 'street.json', 'json') }; const own = Object.keys(HOMES).filter(f => HOMES[f] === dir).map(load), [d, m, sunBin, ...p] = await Promise.all([picture(dir + 'depth.png', T.NearestFilter), picture(dir + 'leaves.webp'), get(s.L.sun ? dir + 'sun.bin' : 'streets/sun.bin', 'buf'), ...LIGHTS.filter(k => s.L.lights[k]).map(k => picture(dir + k + '.webp'))]); Object.assign(s, { d, m, vis: new Uint8Array(sunBin), pics: Object.fromEntries(LIGHTS.filter(k => s.L.lights[k]).map((k, i) => [k, p[i]])) }); await Promise.all(own); if (!s.pics.sunrise) { s.pics.sunrise = s.pics.noon; s.L.lights.sunrise = s.L.lights.noon; } if (!s.pics.night) { s.pics.night = s.pics.sunset; s.L.lights.night = s.L.lights.sunset; } streets[id] = s; }
   for (const k in streets) if (k !== id) { const o = streets[k]; o.d.dispose(); o.m.dispose(); for (const n in o.pics) o.pics[n].dispose(); delete streets[k]; }   // keep only one street in the memory of the phone
-  const s = streets[id]; L = s.L; vis = s.vis; Object.assign(pics, s.pics); bgU.depth.value = s.d; bgU.mask.value = s.m; shopNow = id;
-  const pv = v3(...L.cam.pos), lk = v3(...L.cam.look, new T.Vector3()); AR = L.cam.w / L.cam.h; PW = L.cam.w; PH = L.cam.h; leaf.visible = id !== 'beach'; for (const c of [cam, base]) { c.fov = L.cam.fov; c.aspect = AR; c.position.copy(pv); c.up.set(0, 1, 0); c.lookAt(lk); c.updateMatrixWorld(); c.updateProjectionMatrix(); }
+  const s = streets[id]; L = s.L; vis = s.vis; Object.assign(pics, s.pics); bgU.depth.value = s.d; bgU.mask.value = s.m; shopNow = id; flat.on = !!L.site; { const c = sun.shadow.camera, k = flat.on ? 27 : 0; Object.assign(c, k ? { left: -k, right: k, top: k, bottom: -k, far: 130 } : { left: -16, right: 16, top: 14, bottom: -14, far: 90 }); c.updateProjectionMatrix(); sun.shadow.bias = k ? -0.0012 : -0.0006; v3(...(k ? [15, -13, 0] : [6.2, -4.5, 0]), sun.target.position); sun.target.updateMatrixWorld(); lamps.forEach((l, i) => { v3(...(L.poles ? L.poles[i] : lampSpots[i]).slice(0, 3), l.position); }); }
+  const pv = v3(...L.cam.pos), lk = v3(...L.cam.look, new T.Vector3()); AR = L.cam.w / L.cam.h; PW = L.cam.w; PH = L.cam.h; leaf.visible = id !== 'beach' && !flat.on; bgU.curb.value = flat.on ? 0 : 1; for (const c of [cam, base]) { c.fov = L.cam.fov; c.near = L.cam.near || 3; c.far = L.cam.far || 200; c.aspect = AR; c.position.copy(pv); c.up.set(0, 1, 0); c.lookAt(lk); c.updateMatrixWorld(); c.updateProjectionMatrix(); } bgU.inv.value.multiplyMatrices(base.matrixWorld, base.projectionMatrixInverse); bgU.px.value.set(1 / PW, 1 / PH);
   { const old = shadowMat.uniforms.va.value; old?.dispose(); const o = L.vis, g = new Uint8Array(o.w * o.h * 4); for (let i = 0; i < o.w * o.h; i++) { for (let c = 0; c < 3; c++) g[i * 4 + c] = vis[i * 8 + c * 2]; g[i * 4 + 3] = 255; } const vt = new T.DataTexture(g, o.w, o.h); vt.minFilter = vt.magFilter = T.LinearFilter; vt.needsUpdate = true; shadowMat.uniforms.va.value = vt; makeGround(); }
-  setLight(now, true); resize();
+  setLight(now, true); look(lastLook, true); resize();
 }
 let last = 0, frames = 0, ft = 0, slow = 0;
 export function measure(t) { frames++; if (t - ft > 1000) { const f = Math.round(frames * 1000 / (t - ft)); speed.fps = f; if (run > 6) { speed.low = Math.min(speed.low, f); slow = f < 42 ? slow + 1 : 0; if (slow > 2 && quality > 1) { quality = Math.max(1, quality - 0.35); slow = 0; resize(); } } speed.quality = quality; frames = 0; ft = t; } }

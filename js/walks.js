@@ -2,7 +2,9 @@
 // No graphics here, so the walks can be tested alone. All people share one clock that repeats every PERIOD seconds.
 export const PERIOD = 64;
 const Z = 0.13;
+export const flat = { on: false };                    // places that are seen from above have flat ground
 export function ground(x, y) {                       // height of the pavement, ramp, curb and road
+  if (flat.on) return 0;
   const road = -0.032 + 0.03 * Math.cos((y + 7.6) / 3.5 * 1.3) * 0.6 + 0.006 * Math.sin(x * 0.9) * Math.cos(y * 1.3);
   if (y <= -11.15) return Z;
   if (y <= -4.15) return Math.max(road, y > -4.3 ? 0.034 + (road - 0.034) * (-4.15 - y) / 0.15 : road);
@@ -12,7 +14,7 @@ export function ground(x, y) {                       // height of the pavement, 
   return Z;
 }
 export function stepGround(x, y) {                   // the same ground, softened over 20 cm, so a step is walked smoothly
-  let s = 0; for (let i = -4; i <= 4; i++) s += ground(x, y + i * 0.028) * (5 - Math.abs(i)); return s / 25;
+  if (flat.on) return 0; let s = 0; for (let i = -4; i <= 4; i++) s += ground(x, y + i * 0.028) * (5 - Math.abs(i)); return s / 25;
 }
 // go: points to walk through. stop: seconds, face: turn to this direction [x,y], clip: what to do
 export const PEOPLE = {

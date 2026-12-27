@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v02-4', FAR = /\/streets\/(flowers|barber|garage|beach|online)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
+const NAME = 'business-trouble-v02-5', FAR = /\/streets\/(flowers|parking|garage|beach|online)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
 const FILES = [
  "./",
  "./icons/coin.webp",
@@ -14,7 +14,9 @@ const FILES = [
  "./icons3d/back.webp",
  "./icons3d/backup.webp",
  "./icons3d/ball.webp",
+ "./icons3d/bouquet.webp",
  "./icons3d/camera.webp",
+ "./icons3d/car.webp",
  "./icons3d/case.webp",
  "./icons3d/cat.webp",
  "./icons3d/chest.webp",
@@ -23,11 +25,13 @@ const FILES = [
  "./icons3d/crumbs.webp",
  "./icons3d/dog.webp",
  "./icons3d/fast.webp",
+ "./icons3d/fence.webp",
  "./icons3d/fire.webp",
  "./icons3d/firewall.webp",
  "./icons3d/follow.webp",
  "./icons3d/forecast.webp",
  "./icons3d/futures.webp",
+ "./icons3d/gate.webp",
  "./icons3d/guard.webp",
  "./icons3d/hacker.webp",
  "./icons3d/hand.webp",
@@ -83,6 +87,7 @@ const FILES = [
  "./icons3d/storm.webp",
  "./icons3d/supplier.webp",
  "./icons3d/theft.webp",
+ "./icons3d/ticket.webp",
  "./icons3d/tidy.webp",
  "./icons3d/training.webp",
  "./icons3d/trophy.webp",
@@ -92,11 +97,13 @@ const FILES = [
  "./icons3d/zoomout.webp",
  "./index.html",
  "./js/action.js",
+ "./js/biz.js",
  "./js/engine.js",
  "./js/futures.js",
  "./js/game.js",
  "./js/levels.js",
  "./js/products.js",
+ "./js/site.js",
  "./js/sound.js",
  "./js/street.js",
  "./js/strip.js",
@@ -163,7 +170,7 @@ const FILES = [
  "./style.css"
 ];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('business-trouble-') && n !== NAME && !/^business-trouble-w-(flowers|barber|garage|beach|online)$/.test(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('business-trouble-') && n !== NAME && !/^business-trouble-w-(flowers|parking|garage|beach|online)$/.test(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   const far = u.pathname.match(FAR);

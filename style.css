@@ -109,3 +109,10 @@ body.land.fight .tip{top:40px;max-width:84%;font-size:13px;padding:4px 12px;back
 body.land.fight .acts.three{grid-auto-columns:92px}body.land.fight .moves{min-height:62px}body.land .hire{flex-basis:auto}
 .risks.mini{opacity:.92}.risks.mini .bizinfo,.risks.mini .bank{display:none}
 .mark:active:not(:disabled){transform:translate(-50%,calc(-100% + 3px))}
+
+/* V02.6: the whole place, and nothing under the zoom buttons */
+body.siteplan #zoom{top:auto;bottom:8px;right:8px;flex-direction:row;z-index:0}body.siteplan.land #zoom{bottom:8px}body.siteplan #marks{z-index:3}.tag,.ringt,.pup{transform-origin:50% 100%}.far{--k:.72}.ringt.room{padding:5px}.ringt.room img{width:36px;height:36px}.ringt.room u,.tag.load u{position:absolute;right:-7px;bottom:-5px;min-width:22px;height:22px;padding:0 4px;border-radius:11px;background:#f4f8ff;color:#0a1830;font:800 14px/22px Inter,sans-serif;text-align:center;text-decoration:none}.ringt.room.late{box-shadow:none;filter:grayscale(1) brightness(.75)}.ringt.room.gold{box-shadow:0 0 0 3px #ffd76a,0 0 14px 4px #ffb52e}.ringt.room.full u{background:#ff5a3c;color:#fff}.far .ringt.room{--k:.82}
+/* a phone on its side: the buttons stand left and right of the place, so they hide nothing */
+body.land.fight.siteday .cmds{grid-auto-flow:row;grid-template-columns:86px;gap:5px}body.land.fight.siteday .cmds button,body.land.fight.siteday .moves{min-height:42px;font-size:11px;flex-direction:row}body.land.fight.siteday .moves{display:flex;align-items:center;justify-content:center;gap:5px}body.land.fight.siteday .acts.three{grid-auto-flow:row;grid-template-columns:92px;grid-auto-columns:auto;gap:7px}body.land.fight.siteday .acts button{min-height:74px;font-size:12.5px}body.land.fight.siteday #zoom{flex-direction:row;top:48px;gap:4px}body.land.fight.siteday #zoom button{width:41px;height:41px}
+
+body.sitenow:not(.land) #zoom{top:auto;bottom:8px;right:8px;flex-direction:row}

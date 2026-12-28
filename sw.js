@@ -1,5 +1,5 @@
 // Keeps the app on the phone, so it also opens without internet.
-const NAME = 'business-trouble-v02-5', FAR = /\/streets\/(flowers|parking|garage|beach|online)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
+const NAME = 'business-trouble-v02-6', FAR = /\/streets\/(flowers|parking|factory|beach|online)\//;   // FAR: streets that are downloaded when the player opens them, each one has its own store
 const FILES = [
  "./",
  "./icons/coin.webp",
@@ -15,6 +15,7 @@ const FILES = [
  "./icons3d/backup.webp",
  "./icons3d/ball.webp",
  "./icons3d/bouquet.webp",
+ "./icons3d/build.webp",
  "./icons3d/camera.webp",
  "./icons3d/car.webp",
  "./icons3d/case.webp",
@@ -23,6 +24,7 @@ const FILES = [
  "./icons3d/closed.webp",
  "./icons3d/contract.webp",
  "./icons3d/crumbs.webp",
+ "./icons3d/cut.webp",
  "./icons3d/dog.webp",
  "./icons3d/fast.webp",
  "./icons3d/fence.webp",
@@ -57,6 +59,8 @@ const FILES = [
  "./icons3d/owner4.webp",
  "./icons3d/owner5.webp",
  "./icons3d/owner6.webp",
+ "./icons3d/pack.webp",
+ "./icons3d/paint.webp",
  "./icons3d/parade.webp",
  "./icons3d/passwords.webp",
  "./icons3d/patrol.webp",
@@ -73,10 +77,12 @@ const FILES = [
  "./icons3d/safe.webp",
  "./icons3d/sandbags.webp",
  "./icons3d/second.webp",
+ "./icons3d/seller.webp",
  "./icons3d/service.webp",
  "./icons3d/settings.webp",
  "./icons3d/share.webp",
  "./icons3d/shutters.webp",
+ "./icons3d/siren.webp",
  "./icons3d/sound.webp",
  "./icons3d/spare.webp",
  "./icons3d/sprinkler.webp",
@@ -91,8 +97,10 @@ const FILES = [
  "./icons3d/tidy.webp",
  "./icons3d/training.webp",
  "./icons3d/trophy.webp",
+ "./icons3d/truck.webp",
  "./icons3d/vibrate.webp",
  "./icons3d/wind.webp",
+ "./icons3d/wood.webp",
  "./icons3d/zoomin.webp",
  "./icons3d/zoomout.webp",
  "./index.html",
@@ -102,6 +110,7 @@ const FILES = [
  "./js/futures.js",
  "./js/game.js",
  "./js/levels.js",
+ "./js/plant.js",
  "./js/products.js",
  "./js/site.js",
  "./js/sound.js",
@@ -161,7 +170,7 @@ const FILES = [
  "./models/van2.glb",
  "./privacy.html",
  "./streets/bakery/depth.png",
- "./streets/bakery/leaves.webp",
+ "./streets/bakery/leaves2.webp",
  "./streets/bakery/noon.webp",
  "./streets/bakery/street.json",
  "./streets/bakery/sunrise.webp",
@@ -170,7 +179,7 @@ const FILES = [
  "./style.css"
 ];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('business-trouble-') && n !== NAME && !/^business-trouble-w-(flowers|parking|garage|beach|online)$/.test(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('business-trouble-') && n !== NAME && !/^business-trouble-w-(flowers|parking|factory|beach|online)$/.test(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   const far = u.pathname.match(FAR);

@@ -2,7 +2,7 @@
   "id": "/business-trouble/",
   "name": "Business Trouble Defense Game",
   "short_name": "Biz Trouble",
-  "description": "Protect small businesses on a realistic street and learn risk management.",
+  "description": "Run and protect ten businesses, seen from above, and learn risk management.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

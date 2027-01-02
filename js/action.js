@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id), R = Math.random, D2 = (a, b) => Mat
 // Every person exists only once, so two same people can never meet.
 const THIEVES = ['Male_Adult_17', 'Female_Adult_12', 'Male_Adult_06', 'Business_Male_04', 'Female_Adult_04', 'Male_Adult_20', 'Male_Adult_16', 'Male_Adult_09', 'Male_Adult_10'], BOSS = 'Male_Adult_11', DRIVER = 'Delivery_Male_01', FANS = ['Male_Adult_01', 'Female_Adult_05', 'Male_Adult_12', 'Female_Adult_08', 'Business_Female_02', 'Male_Adult_03'];
 const CRITICS = ['Female_Adult_01', 'Male_Adult_13', 'Male_Adult_02'], CSPOT = [[4.6, -3.0], [2.7, -2.7], [6.1, -4.0], [11.4, -2.8]], FIRES = [[9.4, -2.5], [6.3, -2.8], [2.3, -1.6], [11.0, -2.2], [12.5, -1.7], [4.4, -2.2]];
-const EXTRA = { beach: ['Female_Adult_03'], online: ['Male_Adult_14'] }, thievesOf = n => [...THIEVES.slice(0, n < 3 ? 4 : n < 8 ? 6 : 9), ...(EXTRA[S?.L.shop] || [])], fansOf = L => L.biz ? [...FANS, ...CRITICS] : FANS.slice(0, L.crazy === 'parade' ? 6 : 4);
+const EXTRA = {}, thievesOf = n => [...THIEVES.slice(0, n < 3 ? 4 : n < 8 ? 6 : 9), ...(EXTRA[S?.L.shop] || [])], fansOf = L => L.biz ? [...FANS, ...CRITICS] : FANS.slice(0, L.crazy === 'parade' ? 6 : 4);
 function pick(list) { const free = list.filter(f => !S.using.has(f)); if (!free.length) return null; const f = free[Math.floor(R() * free.length)]; S.using.add(f); return f; }
 const later = f => { S.plans.push({ t: S.t + 0.5, f }); S.plans.sort((a, b) => a.t - b.t); };
 const GOODS = [[4.7, -1.95], [6.35, -1.75], [8.5, -1.7], [10.1, -1.95], [2.3, -1.6], [12.4, -1.6]], MACHINE = { x: 6.3, y: -1.45 }, DOOR = { x: 8.8, y: -1.5 };

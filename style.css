@@ -123,3 +123,6 @@ body.sitenow:not(.land) #zoom{top:auto;bottom:8px;right:8px;flex-direction:row}
 .ringt.room.hot{animation:hot .55s infinite alternate}@keyframes hot{to{filter:brightness(1.45)}}.tag.goal{border-radius:50%;box-shadow:0 0 0 4px #ffd76a,0 0 18px 6px #ffb52e;animation:hot .5s infinite alternate}.ringt.water{--ring:#4fb4ff}
 @media (prefers-reduced-motion:reduce){.ringt.room.hot,.tag.goal{animation:none}}
 .ringt img[src*="/oil."]{background:#dfe8f6}
+
+#marks{isolation:isolate}body.fogday #marks::before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(circle at 50% 50%,rgba(214,222,230,.28),rgba(206,215,224,.62));animation:fogin 1.5s}@keyframes fogin{from{opacity:0}}
+#hud .icon{flex:none}@media (max-width:405px){body.play:not(.land) #top{padding:0 6px;gap:4px}body.play:not(.land) #hud{gap:4px}body.play:not(.land) #hud .chip{flex:none;padding:3px 7px 3px 3px;gap:2px;font-size:13px}body.play:not(.land) #hud .chip img{width:20px;height:20px}body.play:not(.land) #hud .icon{width:34px}body.play:not(.land) #brand{font-size:13px}}
